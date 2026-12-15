@@ -1921,11 +1921,20 @@ dialog::backdrop {
   padding: 25px 16px;
   position: relative;
   overscroll-behavior: contain;
-  touch-action: pan-x pan-y pinch-zoom;
+  touch-action: pan-x pan-y;
 }
 .reader-pages {
+  transform-origin: 0 0;
   min-width: 100%;
   width: max-content;
+}
+.reader-stage.can-pan .reader-pages,
+.reader-stage.can-pan .textLayer span {
+  cursor: grab;
+}
+.reader-stage.is-panning .reader-pages,
+.reader-stage.is-panning .textLayer span {
+  cursor: grabbing;
 }
 .reader-page-shell {
   margin: 0 auto 24px;

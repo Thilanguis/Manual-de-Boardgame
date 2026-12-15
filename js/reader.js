@@ -45,6 +45,7 @@ export function createReader({ repository, getProgress, saveProgress, onError })
     el('page-next').disabled = !total || pageNumber >= total;
     el('reader-document').disabled = el('reader-search-toggle').disabled = !total;
     el('zoom-fit').textContent = `${Math.round(zoom * 100)}%`;
+    stage.classList.toggle('can-pan', zoom > 1);
     el('zoom-fit').setAttribute('aria-pressed', String(zoom === 1));
     const name = game ? documentName(findDocument(sourceGame, game.documentId)) : 'Manual';
     el('reader-subtitle').textContent = total ? `Página ${pageNumber} de ${total} · ${name}` : `Carregando ${name}…`;
@@ -192,7 +193,7 @@ export function createReader({ repository, getProgress, saveProgress, onError })
     }
     void pump();
   }
-  function requestRender() {
+  function requestRender(anchor) {
     if (!pdf || !entries.length) return;
     const old = entries[pageNumber - 1],
       fraction = Math.max(0, (stage.scrollTop - old.shell.offsetTop) / old.shell.offsetHeight);
@@ -202,7 +203,11 @@ export function createReader({ repository, getProgress, saveProgress, onError })
       entry.failed = false;
       sizeEntry(entry);
     }
-    stage.scrollTop = old.shell.offsetTop + fraction * old.shell.offsetHeight;
+    if (anchor) {
+      const rect = anchor.page.getBoundingClientRect();
+      stage.scrollLeft += rect.left + rect.width * anchor.u - anchor.x;
+      stage.scrollTop += rect.top + rect.height * anchor.v - anchor.y;
+    } else stage.scrollTop = old.shell.offsetTop + fraction * old.shell.offsetHeight;
     controls();
     refreshVisible();
   }
@@ -306,6 +311,8 @@ export function createReader({ repository, getProgress, saveProgress, onError })
     clearTimeout(searchTimer);
     clearTimeout(progressTimer);
     clearTimeout(resizeTimer);
+    stopDrag();
+    resetPinch();
     cancelAnimationFrame(frame);
     for (const entry of entries) {
       entry.wanted = false;
@@ -344,10 +351,96 @@ export function createReader({ repository, getProgress, saveProgress, onError })
   el('page-prev').onclick = () => goToPage(pageNumber - 1);
   el('page-next').onclick = () => goToPage(pageNumber + 1);
   el('page-number').onchange = (event) => goToPage(event.target.value);
-  const setZoom = (next) => {
-    zoom = Math.min(3, Math.max(0.25, Math.round(next * 100) / 100));
-    requestRender();
+  // Guarde o ponto no PDF, independentemente do tamanho das páginas anteriores.
+  function anchorAt(x, y) {
+    const page = entries.find((entry) => entry.page.getBoundingClientRect().bottom >= y)?.page || entries.at(-1).page;
+    const rect = page.getBoundingClientRect();
+    return { page, x, y, u: (x - rect.left) / rect.width, v: (y - rect.top) / rect.height };
+  }
+  const clampZoom = (value) => Math.min(3, Math.max(0.25, Math.round(value * 100) / 100));
+  const setZoom = (next, anchor) => {
+    if (!entries.length) return;
+    const rect = stage.getBoundingClientRect();
+    zoom = clampZoom(next);
+    requestRender(anchor || anchorAt(rect.left + stage.clientWidth / 2, rect.top + stage.clientHeight / 2));
   };
+  let drag, pinch, remainingFinger;
+  function stopDrag() {
+    if (drag && stage.hasPointerCapture(drag.id)) stage.releasePointerCapture(drag.id);
+    drag = null;
+    stage.classList.remove('is-panning');
+  }
+  stage.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'touch' || event.button !== 0 || event.shiftKey || zoom <= 1 || !pages.contains(event.target)) return;
+    event.preventDefault();
+    stage.setPointerCapture(event.pointerId);
+    drag = { id: event.pointerId, x: event.clientX + stage.scrollLeft, y: event.clientY + stage.scrollTop };
+    stage.classList.add('is-panning');
+  });
+  stage.addEventListener('pointermove', (event) => {
+    if (drag?.id !== event.pointerId) return;
+    stage.scrollLeft = drag.x - event.clientX;
+    stage.scrollTop = drag.y - event.clientY;
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    stage.addEventListener(type, (event) => {
+      if (drag?.id === event.pointerId) stopDrag();
+    });
+  }
+  function resetPinch() {
+    pinch = null;
+    remainingFinger = null;
+    pages.style.transform = '';
+  }
+  function fingers([a, b]) {
+    return { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2, distance: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)) };
+  }
+  // Prévia leve durante a pinça. O PDF.js só redesenha ao soltar.
+  stage.addEventListener(
+    'touchstart',
+    (event) => {
+      if (event.touches.length !== 2 || !entries.length || pinch) return;
+      remainingFinger = null;
+      if (event.cancelable) event.preventDefault();
+      const start = fingers(event.touches);
+      pinch = { start, anchor: anchorAt(start.x, start.y), rect: pages.getBoundingClientRect(), next: zoom };
+    },
+    { passive: false },
+  );
+  stage.addEventListener(
+    'touchmove',
+    (event) => {
+      if (remainingFinger && event.touches.length === 1) {
+        if (event.cancelable) event.preventDefault();
+        stage.scrollLeft = remainingFinger.x - event.touches[0].clientX;
+        stage.scrollTop = remainingFinger.y - event.touches[0].clientY;
+        return;
+      }
+      if (!pinch || event.touches.length !== 2) return;
+      if (event.cancelable) event.preventDefault();
+      const { start, rect, anchor } = pinch;
+      const { x, y, distance } = fingers(event.touches);
+      pinch.next = clampZoom((zoom * distance) / start.distance);
+      const ratio = pinch.next / zoom;
+      anchor.x = x;
+      anchor.y = y;
+      const dx = x - rect.left - (start.x - rect.left) * ratio;
+      const dy = y - rect.top - (start.y - rect.top) * ratio;
+      pages.style.transform = `translate(${dx}px, ${dy}px) scale(${ratio})`;
+    },
+    { passive: false },
+  );
+  stage.addEventListener('touchend', (event) => {
+    if (!event.touches.length) remainingFinger = null;
+    if (!pinch || event.touches.length >= 2) return;
+    const { next, anchor } = pinch;
+    resetPinch();
+    setZoom(next, anchor);
+    // Após preventDefault na pinça, o navegador só retoma o pan nativo no próximo toque.
+    const finger = event.touches[0];
+    if (finger) remainingFinger = { x: finger.clientX + stage.scrollLeft, y: finger.clientY + stage.scrollTop };
+  });
+  stage.addEventListener('touchcancel', resetPinch);
   el('zoom-out').onclick = () => setZoom(zoom - 0.25);
   el('zoom-in').onclick = () => setZoom(zoom + 0.25);
   el('zoom-fit').onclick = () => setZoom(1);

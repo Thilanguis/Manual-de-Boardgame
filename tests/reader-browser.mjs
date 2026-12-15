@@ -22,7 +22,7 @@ try {
     [768, 1024],
     [390, 844],
   ]) {
-    const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block' }),
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: width <= 768, isMobile: width <= 768, serviceWorkers: 'block' }),
       page = await context.newPage(),
       errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -54,6 +54,58 @@ try {
       { bytes, blankBytes },
     );
     await page.waitForSelector('#pdf-page[data-rendered]');
+    const stage = page.locator('#reader-stage');
+    const bounds = await stage.boundingBox();
+    const x = Math.round(width / 2),
+      y = Math.round(bounds.y + bounds.height / 2);
+    const position = () => stage.evaluate((node) => [node.scrollLeft, node.scrollTop]);
+    if (width <= 768) {
+      const client = await context.newCDPSession(page);
+      const touch = (type, ...touchPoints) => client.send('Input.dispatchTouchEvent', { type, touchPoints });
+      await touch('touchStart', { id: 0, x: x - 40, y }, { id: 1, x: x + 40, y });
+      for (let d = 50; d <= 80; d += 10) await touch('touchMove', { id: 0, x: x - d, y }, { id: 1, x: x + d, y });
+      await touch('touchEnd');
+      await page.waitForFunction(() => document.querySelector('#zoom-fit').textContent === '200%');
+      assert.equal(await page.evaluate(() => visualViewport.scale), 1);
+      // CDP solta todos os dedos de uma vez. Simule também a soltura parcial.
+      const [startX, startY] = await position();
+      await stage.evaluate(
+        (node, { x, y }) => {
+          const point = (identifier, offset) => new Touch({ identifier, target: node, clientX: x + offset, clientY: y + offset });
+          const fire = (type, ...touches) => node.dispatchEvent(new TouchEvent(type, { touches, cancelable: true }));
+          fire('touchstart', point(0, 0), point(1, 40));
+          fire('touchend', point(0, 0));
+          fire('touchmove', point(0, 40));
+          fire('touchend');
+        },
+        { x, y },
+      );
+      assert.deepEqual(await position(), [startX - 40, startY - 40]);
+      const [left, top] = await position();
+      await touch('touchStart', { x, y });
+      for (let d = 10; d <= 110; d += 10) await touch('touchMove', { x: x - d, y: y - d });
+      await page.waitForTimeout(120);
+      await touch('touchEnd');
+      await page.waitForFunction(
+        ([l, t]) => {
+          const node = document.querySelector('#reader-stage');
+          return node.scrollLeft > l + 35 && node.scrollTop > t + 35;
+        },
+        [left, top],
+      );
+      await client.detach();
+    } else {
+      for (let i = 0; i < 4; i++) await page.locator('#zoom-in').click();
+      const [left, top] = await position();
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 100, y - 90, { steps: 5 });
+      await page.mouse.up();
+      assert.deepEqual(await position(), [left + 100, top + 90]);
+    }
+    await page.locator('#zoom-fit').click();
+    await page.waitForSelector('#pdf-page[data-rendered]');
+    assert.equal((await position())[0], 0);
     assert.equal(await page.locator('.reader-page-shell').count(), 12);
     assert.equal(await page.locator('#reader-document option').first().getAttribute('value'), 'main');
     const header = await page.locator('.reader-header').boundingBox();
