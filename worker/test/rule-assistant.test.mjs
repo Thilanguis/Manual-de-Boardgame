@@ -87,6 +87,35 @@ function fixture() {
   state.store = store;
   return state;
 }
+test('componentes incluem a continuação da lista e a distribuição na preparação com páginas próprias', async () => {
+  const f = fixture();
+  f.game.manual.pages = 5;
+  f.sources[0].pages = [
+    { page: 1, text: 'COMPONENTES\nA caixa inclui 12 peças de madeira e os seguintes itens.' },
+    { page: 2, text: '24 fichas de estrela, 10 dados e uma bolsa de tecido.' },
+    { page: 5, text: 'PREPARAÇÃO\nDistribua duas fichas de estrela para cada participante.' },
+  ];
+  const input = f.input();
+  input.context = { ...input.context, topic: 'Componentes principais', page: 1 };
+  input.question = 'Quais são os componentes do jogo?';
+  await f.ask(input);
+  const { evidence } = JSON.parse(f.calls[0].contents[0].parts[0].text);
+  assert.equal(evidence[0].page, 1);
+  for (const { page, text } of f.sources[0].pages) {
+    assert(evidence.some((ref) => ref.page === page && ref.id === `manual-1-p${page}-1` && ref.text === text));
+  }
+  assert.equal(f.calls.length, 1);
+});
+test('a busca geral descarta a página inicial sem relação e só recupera citações do PDF atual', () => {
+  const f = fixture();
+  const context = { ...f.input().context, topic: 'Regras do jogo' };
+  const previous = selectRuleEvidence(f.game, f.sources, context, 'Como atacar?').evidence[0];
+  const recover = (refs) => selectRuleEvidence(f.game, f.sources, context, 'Reciclagem?', refs).evidence;
+  assert.deepEqual(recover([]), []);
+  assert.deepEqual(recover([{ ...previous, sourceHash: 'b'.repeat(64) }]), []);
+  assert.deepEqual(recover([{ ...previous, documentId: 'outro' }]), []);
+  assert.equal(recover([previous])[0].id, previous.id);
+});
 test('contas aprovadas podem perguntar sem poderes de edição; bloqueados, rejeitados e pendentes são recusados', async () => {
   for (const role of ['user', 'subadmin', 'superadmin'])
     for (const status of ['approved', 'pending', 'rejected', 'blocked']) {

@@ -67,6 +67,7 @@ async function waitReady(count) {
   );
 }
 try {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(`${base}/?local=1`);
   await page.locator('#empty-action').click();
   const principalPdf = await pdf('Ilha dos Documentos', 'Exploracao', 13),
@@ -101,6 +102,12 @@ try {
     await page.screenshot({ path: `test-output/registration-pdfs-${name}.png` });
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.locator('[data-step-target="2"]').click();
+  for (const [name, value] of Object.entries({ minPlayers: '2', maxPlayers: '4', minDurationMinutes: '30', maxDurationMinutes: '60', recommendedAge: '10', description: 'Explore a ilha e reúna as cartas antes dos outros jogadores.' })) {
+    const field = page.locator(`#upload-dialog [name="${name}"]`);
+    await field.focus();
+    await field.fill(value);
+  }
   await page.locator('[data-step-target="3"]').click();
   await page.locator('[name=confirmed]').check();
   await page.locator('#save-game').click();
@@ -136,7 +143,11 @@ try {
     assert.match(await row.textContent(), new RegExp(`${file.pages} páginas`));
   }
   for (const [index, file] of files.entries()) {
-    if (index === 0) await page.locator(`[data-read-document-id="${file.id}"] button`).click();
+    if (index === 0)
+      await page
+        .locator(`[data-read-document-id="${file.id}"]`)
+        .getByRole('button', { name: /^Ler documento/ })
+        .click();
     else await page.locator('#reader-document').selectOption(file.id);
     await page.waitForFunction(({ name, total }) => document.querySelector('#reader-subtitle').textContent.includes(name) && document.querySelector('#page-total').textContent === `/ ${total}` && document.querySelector('#reader-status').hidden, {
       name: file.name,
@@ -175,7 +186,11 @@ try {
       true,
     );
     if (width === 390) {
-      await page.waitForFunction(() => document.querySelector('#reader-status').hidden && parseFloat(document.querySelector('#pdf-canvas').style.width) <= document.querySelector('#reader-stage').clientWidth);
+      await page.waitForFunction(() => {
+        const current = document.querySelector('#page-number').value;
+        const canvas = document.querySelector(`[data-page-number="${current}"] [data-rendered] canvas`);
+        return document.querySelector('#reader-status').hidden && canvas && parseFloat(canvas.style.width) <= document.querySelector('#reader-stage').clientWidth;
+      });
       await mkdir('test-output', { recursive: true });
       await page.screenshot({ path: 'test-output/documents-reader-mobile.png' });
     }
@@ -183,6 +198,7 @@ try {
   await page.locator('#reader-close').click();
   await page.reload();
   await page.locator('.card-main').click();
+  await page.waitForSelector('#detail-documents .document-reading-row');
   assert.equal(await page.locator('#detail-documents .document-reading-row').count(), 3, 'cada PDF continua separado após recarregar');
   await page.locator('#detail-documents').screenshot({ path: 'test-output/documents-list-mobile.png' });
   await page.locator('#quick-rules').click();
@@ -227,9 +243,31 @@ try {
   });
   assert.equal(await page.locator('#edit-guide, [data-game-management=manage-guide]').count(), 0);
   await openGameManagement(page, 'manage-documents-section');
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+    for (const section of ['manage-information', 'manage-rules', 'manage-documents-section']) {
+      await openGameManagement(page, section);
+      assert(await page.locator('#' + section).isVisible());
+      if (section === 'manage-information') {
+        assert.match(await page.locator('.management-facts').innerText(), /2–4 jogadores/);
+        assert.match(await page.locator('.management-facts').innerText(), /30–60 min/);
+      }
+      assert(await page.locator('#game-management-dialog .dialog-body').evaluate((node) => node.scrollWidth <= node.clientWidth + 1));
+      await page.locator('#game-management-dialog').screenshot({ path: `test-output/${section}-${width}.png` });
+    }
+    const first = page.locator('.document-row').first();
+    assert.equal(await first.locator('.document-preparation').isVisible(), false);
+    await first.locator('summary').click();
+    assert.equal(await first.locator('.document-fields label').count(), 4);
+    assert(await first.getByRole('button', { name: 'Substituir PDF' }).isVisible());
+    assert(await first.evaluate((node) => node.scrollWidth <= node.clientWidth + 1));
+    await page.locator('#game-management-dialog').screenshot({ path: `test-output/pdf-options-${width}.png` });
+    await first.locator('summary').click();
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
   const beforeReplace = (await readStore())[0],
     ref = Object.values(beforeReplace.documents).find((doc) => doc.name === 'Referencia da Ilha');
-  const reference = page.locator(`[data-document-id="${ref.id}"]`);
+  const reference = page.locator(`.document-row[data-document-id="${ref.id}"]`);
   await reference.locator('summary').click();
   await reference.locator('input[type=file]').setInputFiles(await pdf('Referencia revisada', 'TravessiaNova'));
   await eventually(readStore, (records) => records[0]?.documents[ref.id]?.manual.sha256 !== ref.manual.sha256);

@@ -33,12 +33,12 @@ export function ruleTopics({ indexes = [], guide, knowledge, documents = [] }) {
     const source = knowledge.sources.find((s) => s.id === section.sourceId);
     if (!source || source.profileOnly) continue;
     const origin = source.pages ? (section.review === 'manual' || section.review === 'accepted' ? 'Explicação revisada' : 'Gemini · manual') : 'Fonte pública';
-    add(section.title, { kind: 'knowledge', section }, origin + (section.page ? ` · p. ${section.page}` : ''));
+    add(section.title, { kind: 'knowledge', section, sourceHash: section.sourceHash || source.sourceHash, documentId: section.documentId || source.documentId }, origin + (section.page ? ` · p. ${section.page}` : ''));
   }
   for (const section of guide?.sections || []) {
     const game = { documents: Object.fromEntries(documents.map((d) => [d.id, d])) };
     if (!section.text?.trim() || staleSection(game, section, guide.sourceHash)) continue;
-    add(section.title, { kind: 'guide', section }, 'Guia revisado' + (section.page ? ` · p. ${section.page}` : ''));
+    add(section.title, { kind: 'guide', section, sourceHash: section.sourceHash || guide.sourceHash, documentId: section.documentId }, 'Guia revisado' + (section.page ? ` · p. ${section.page}` : ''));
   }
   for (const { document, index } of indexes) {
     if (index.sourceHash !== document.manual.sha256) continue;
@@ -57,12 +57,30 @@ export function ruleTopics({ indexes = [], guide, knowledge, documents = [] }) {
   // Um atalho só é oferecido quando seu destino pode ser aberto. Categorias,
   // rodapés ou cabeçalhos sem um trecho utilizável não viram botões vazios.
   const context = { indexes, guide, knowledge, documents };
-  return [...topics.values()]
+  const available = [...topics.values()]
     .map((topic) => {
       const targets = topic.targets.filter((target) => targetResults(context, target).length);
       return { ...topic, targets, sources: [...new Set(targets.map((target) => target.source))] };
     })
     .filter((topic) => topic.targets.length);
+  // Só combinar rótulos equivalentes quando apontam para o mesmo PDF e página.
+  const aliases = new Map([
+    ['componentes principais', 'componentes'],
+    ['objetivo do jogo', 'objetivo'],
+    ['preparacao da partida', 'preparacao'],
+  ]);
+  const byId = new Map(available.map((topic) => [topic.id, topic]));
+  for (const [long, short] of aliases) {
+    const topic = byId.get(long),
+      other = byId.get(short);
+    if (!topic || !other) continue;
+    const matches = (target) => target.kind === 'pdf' && topic.targets.some(({ section, sourceHash, documentId }) => section?.page === target.page.page && sourceHash === target.document.manual.sha256 && (documentId || 'main') === target.document.id);
+    topic.targets.push(...other.targets.filter(matches));
+    other.targets = other.targets.filter((target) => !matches(target));
+    topic.sources = [...new Set(topic.targets.map((target) => target.source))];
+    other.sources = [...new Set(other.targets.map((target) => target.source))];
+  }
+  return available.filter((topic) => topic.targets.length);
 }
 
 function targetResults(context, target) {
@@ -114,5 +132,13 @@ function targetResults(context, target) {
 
 export function ruleTopicResults(context, id) {
   const topic = ruleTopics(context).find((topic) => topic.id === id);
-  return topic ? rankRuleResults(topic.targets.flatMap((target) => targetResults(context, target))) : [];
+  if (!topic) return [];
+  const results = rankRuleResults(topic.targets.flatMap((target) => targetResults(context, target)));
+  // Uma lista do manual costuma trazer quantidades omitidas pelo resumo.
+  if (/^(componentes( principais)?|conteudo|material)$/.test(id) && results[0]?.generated && !results[0].corrected) {
+    const first = results[0];
+    const inventory = results.findIndex((item) => !item.generated && !item.sectionId && item.documentId === first.documentId && item.page === first.page && !item.needsTranslation && /\d/.test(item.text));
+    if (inventory > 0) results.unshift(...results.splice(inventory, 1));
+  }
+  return results;
 }

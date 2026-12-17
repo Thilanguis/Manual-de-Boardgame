@@ -314,10 +314,10 @@ try {
   await owner.locator('#reader-close').click();
   await owner.locator('.card-main').click();
   await openGameManagement(owner, 'manage-information');
-  assert.deepEqual(await owner.locator('.management-tabs button').allTextContents(), ['PDFs', 'Informações', 'Regras']);
-  assert.equal(await owner.getByRole('button', { name: 'Atualizar conhecimento com IA', exact: true }).isVisible(), false);
+  assert.deepEqual(await owner.locator('.management-tabs button').allInnerTexts(), ['PDFs', 'Informações', 'Regras']);
+  assert.equal(await owner.getByRole('button', { name: 'Analisar PDFs com IA', exact: true }).isVisible(), false);
   await openGameManagement(owner, 'manage-rules');
-  await owner.waitForFunction(() => document.querySelector('.knowledge-status')?.textContent.includes('Conhecimento disponível'));
+  await owner.waitForFunction(() => document.querySelector('.knowledge-summary')?.textContent.includes('salvo'));
   assert.equal(await owner.locator('.knowledge-section select').count(), 0);
   assert.equal(await owner.locator('.knowledge-section textarea').first().isVisible(), false);
   await owner.locator('.knowledge-details > summary').click();
@@ -329,7 +329,7 @@ try {
     () => api(owner, path),
     (response) => response.data?.knowledge?.sections.some((section) => section.review === 'manual'),
   );
-  await owner.getByRole('button', { name: 'Atualizar conhecimento com IA', exact: true }).click();
+  await owner.getByRole('button', { name: 'Analisar PDFs com IA', exact: true }).click();
   const updated = await eventually(
     () => api(owner, path),
     (response) => response.data?.status === 'ready' && backend.knowledge.calls.length === 2,
@@ -465,7 +465,7 @@ try {
   await admin.locator('.card-main').click();
   await openGameManagement(admin, 'manage-information');
   assert.equal(await admin.locator('#delete-game').isVisible(), false);
-  assert.deepEqual(await admin.locator('.management-tabs button').allTextContents(), ['PDFs', 'Informações', 'Regras']);
+  assert.deepEqual(await admin.locator('.management-tabs button').allInnerTexts(), ['PDFs', 'Informações', 'Regras']);
   const pending = await pageFor('unified-pending@example.test');
   await pending.waitForFunction(() => document.querySelector('#session-status').textContent.includes('aguardando aprovação'));
   assert.equal(await pending.locator('.card-main').count(), 0);

@@ -6,6 +6,7 @@ import { realIndex } from './real-index-fixture.mjs';
 import { selectRuleEvidence, validateRuleAnswer } from '../worker/src/rule-assistant.js';
 import { textQuality } from '../js/text-quality.js';
 const cases = [
+  ['Manual de regras - Coffee Rush Inverno (1).pdf', 'Quais são os componentes do jogo? Liste as quantidades, para que servem e como são usados na partida.', 1],
   ['Senhor dos aneis DUEL.pdf', 'Como funciona o turno?', 3],
   ['resident_evil pt-BR.pdf', 'Como atacar um inimigo?', 8],
   ['dead_by_daylight_sem_perda_20paginas.pdf', 'Como atacar?', 14],
@@ -21,7 +22,14 @@ for (const [pdf, question, page] of cases) {
   assert.equal(index.sourceHash, sha256);
   const game = { id: index.gameId, title: pdf, manual: { sha256, pages: index.pageCount, name: pdf } };
   const sources = [{ id: 'manual-1', name: pdf, sourceHash: sha256, documentId: 'main', documentType: 'principal', pages: index.pages.filter((p) => textQuality(p.text).readable) }];
-  const selected = selectRuleEvidence(game, sources, { documentId: 'main', sourceHash: sha256, page }, question);
+  const selected = selectRuleEvidence(game, sources, { documentId: 'main', sourceHash: sha256, page, topic: 'Regras do jogo' }, question);
+  if (pdf.includes('Coffee Rush')) {
+    assert.match(selected.evidence[0].text, /Componentes/);
+    assert(
+      selected.evidence.some((item) => item.page === 2),
+      'inclui a preparação além da lista ilustrada',
+    );
+  }
   assert(selected.evidence.length <= 12);
   assert(
     selected.evidence.some((e) => e.page === page),
@@ -45,4 +53,4 @@ for (const [pdf, question, page] of cases) {
 }
 await mkdir('test-output/rule-assistant', { recursive: true });
 await writeFile('test-output/rule-assistant/real-evidence.json', JSON.stringify(report, null, 2));
-console.log('Recuperação do Worker: quatro índices de PDFs reais, hashes e citações literais conferidos; zero chamadas Gemini.');
+console.log(`Recuperação do Worker: ${cases.length} índices de PDFs reais, hashes e citações literais conferidos; zero chamadas Gemini.`);

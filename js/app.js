@@ -32,7 +32,7 @@ import { addOcrPage } from './pdf-knowledge.js';
 import { createDraftProfile } from './draft-profile.js';
 import { createInformationFlow } from './information-flow.js';
 import { pdfIndexCandidate } from './pdf-profile.js';
-import { metadataKeys, emptyValue } from './metadata-consolidation.js';
+import { emptyValue } from './metadata-consolidation.js';
 import { fieldLabels } from './research-client.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1717,7 +1717,7 @@ $('edit-game').onclick = () => {
   resetDraft();
   draft = structuredClone(game);
   draftCoverBlob = null;
-  $('upload-title').textContent = 'Uma estante do seu jeito.';
+  $('upload-title').textContent = 'Editar informações do jogo';
   $('save-game').querySelector('span').textContent = 'Salvar alterações';
   $('review-notice-text').textContent = 'Edite as informações ou substitua o PDF. Uma substituição só é publicada depois de você confirmar e salvar.';
   fillForm();
@@ -1743,29 +1743,53 @@ $('edit-game').onclick = () => {
   gameSteps.go(2, false);
 };
 function selectManagement(section) {
+  $('game-management-dialog').querySelector('.dialog-body').scrollTop = 0;
   for (const button of document.querySelectorAll('[data-game-management]')) {
     const active = button.dataset.gameManagement === section;
     button.setAttribute('aria-pressed', String(active));
     $(button.dataset.gameManagement).hidden = !active;
   }
   if (section === 'manage-information' && state.selected) {
-    const sheet = node('dl', 'game-summary');
-    for (const key of [...metadataKeys, 'language']) {
+    const game = state.selected;
+    const sheet = node('dl', 'management-facts');
+    const missing = [];
+    function fact(label, value) {
+      if (emptyValue(value)) return missing.push(label);
       const row = node('div');
-      const value = state.selected[key];
-      row.append(
-        node('dt', '', fieldLabels[key] || 'Idioma do manual'),
-        node('dd', '', emptyValue(value) ? 'Não informado' : Array.isArray(value) ? value.join(', ') : key === 'language' ? { 'pt-BR': 'Português', en: 'Inglês', fr: 'Francês' }[value] || value : String(value)),
-      );
+      row.append(node('dt', '', label), node('dd', '', Array.isArray(value) ? value.join(', ') : String(value)));
       sheet.append(row);
     }
-    $('saved-game-information').replaceChildren(sheet);
+    if (game.minPlayers && game.maxPlayers) fact('Jogadores', playersLabel(game));
+    else {
+      fact(fieldLabels.minPlayers, game.minPlayers);
+      fact(fieldLabels.maxPlayers, game.maxPlayers);
+    }
+    const { minDurationMinutes, maxDurationMinutes } = durationRange(game);
+    if (minDurationMinutes && maxDurationMinutes >= minDurationMinutes) fact('Duração', durationLabel(game));
+    else {
+      fact(fieldLabels.minDurationMinutes, minDurationMinutes);
+      fact(fieldLabels.maxDurationMinutes, maxDurationMinutes);
+    }
+    fact('Idade', game.recommendedAge ? `${game.recommendedAge}+ anos` : '');
+    fact('Idioma do manual', { 'pt-BR': 'Português', pt: 'Português', en: 'Inglês', fr: 'Francês', es: 'Espanhol' }[game.language]);
+    for (const key of ['edition', 'gameType', 'tags', 'mechanics']) fact(fieldLabels[key], game[key]);
+    if (game.title !== displayTitle(game)) fact('Nome', game.title);
+    fact('Sobre o jogo', game.description);
+    if (game.description) sheet.lastElementChild.className = 'fact-description';
+    const saved = $('saved-game-information');
+    saved.replaceChildren(sheet);
+    if (missing.length) {
+      const details = node('details', 'management-missing');
+      details.append(node('summary', '', `Campos em branco (${missing.length})`), node('p', '', `Não informado · ${missing.join(' · ')}`));
+      saved.append(details);
+    }
   }
   if (section === 'manage-rules' && state.selected && state.session.canEdit) knowledgePanel?.open(state.selected);
   else knowledgePanel?.suspend();
 }
 $('detail-admin').onclick = () => {
   $('management-title').textContent = displayTitle(state.selected);
+  document.querySelector('[data-game-management="manage-rules"]').hidden = !state.session.canEdit;
   selectManagement('manage-documents-section');
   showDialog('game-management-dialog');
 };

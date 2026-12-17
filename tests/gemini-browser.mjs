@@ -224,7 +224,7 @@ try {
     () => api(page, game.id),
     (r) => r.data.knowledge.sections[1].text === 'Segunda correção ainda não salva.',
   );
-  await page.getByRole('button', { name: 'Atualizar conhecimento com IA', exact: true }).click();
+  await page.getByRole('button', { name: 'Analisar PDFs com IA', exact: true }).click();
   await eventually(
     () => api(page, game.id),
     (r) => r.data.status === 'ready',

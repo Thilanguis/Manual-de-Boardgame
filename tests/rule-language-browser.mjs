@@ -115,9 +115,9 @@ try {
     await page.waitForFunction(() => document.querySelector('#guide-content').dataset.query === 'CUSTOS DE CARTAS E PEÇAS' && document.querySelector('.rule-result'));
     assert.equal(await page.locator('.rule-result').count(), 1);
     assert.equal(await page.locator('.rule-result').getAttribute('data-page'), '4');
-    const full = page.locator('.rule-result details').filter({ has: page.locator('summary', { hasText: 'Ler trecho completo' }) });
-    await full.locator('summary').click();
-    assert.equal(await page.locator('.rule-preview').isVisible(), false, 'trecho completo substitui a prévia, sem repetir o mesmo texto');
+    const full = page.locator('.rule-result .rule-preview');
+    assert(await full.isVisible());
+    assert.equal(await page.locator('.rule-result .rule-full').count(), 0, 'assunto completo sem duplicação');
     for (const heading of ['Moedas', 'Perícias', 'Encadeamento'])
       assert.equal(
         await full

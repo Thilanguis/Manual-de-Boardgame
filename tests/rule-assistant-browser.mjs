@@ -266,6 +266,74 @@ try {
   });
   await page.waitForFunction(() => !document.querySelector('#guide-dialog').open && document.querySelector('.rule-assistant').hidden);
   assert.equal(await page.locator('#guide-ask').isVisible(), false);
+  const coffee = 'Manual de regras - Coffee Rush Inverno (1).pdf';
+  const coffeeIndex = await realIndex(coffee);
+  const coffeeBytes = await readFile('PDFs/' + coffee);
+  await context.route('**/coffee.pdf', (route) => route.fulfill({ contentType: 'application/pdf', body: coffeeBytes }));
+  await page.evaluate(async (index) => {
+    const manual = { name: 'Coffee Rush Inverno', sha256: index.sourceHash, pages: index.pageCount };
+    window.game = { id: index.gameId, title: manual.name, manual, language: 'pt-BR' };
+    repo.session = { canRead: true, canAskRules: true, user: { uid: 'reader' } };
+    panel.updateSession(repo.session);
+    repo.getTechnicalIndex = async () => index;
+    repo.getManual = async () => (await fetch('/coffee.pdf')).blob();
+    repo.getKnowledge = async () => ({
+      knowledge: {
+        sources: [{ id: 'manual', name: manual.name, sourceHash: index.sourceHash, documentId: 'main', pages: index.pages }],
+        sections: ['Componentes principais', 'Objetivo do jogo', 'Visão geral'].map((title, i) => ({
+          id: String(i),
+          topic: ['componentes', 'objetivo', 'visao-geral'][i],
+          title,
+          sourceId: 'manual',
+          documentId: 'main',
+          sourceHash: index.sourceHash,
+          page: 1,
+          quote: index.pages[0].text.slice(0, 80),
+          text: i === 1 ? index.pages[0].text.split('Objetivo')[1].split('Componentes')[0].trim() : 'Resumo salvo para o teste da interface.',
+        })),
+      },
+    });
+    await panel.open(game);
+  }, coffeeIndex);
+  const start = await page.evaluate(() => calls.length);
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+    assert.equal(await page.locator('.rule-result:visible').count(), 0);
+    assert.equal(
+      await page
+        .locator('.rule-topic')
+        .filter({ hasText: /^componentes/i })
+        .count(),
+      1,
+    );
+    await page.locator('#guide-dialog').screenshot({ path: `test-output/rule-assistant/coffee-${width}.png` });
+    await page.getByRole('button', { name: /^Objetivo do jogo/ }).click();
+    await page.waitForSelector('.rule-result');
+    assert.equal(await page.locator('.rule-full:visible, #guide-search:visible').count(), 0);
+    assert.match(await page.locator('.rule-preview').innerText(), /pontos vence/);
+    assert.equal(await page.locator('.rule-result .rule-full').count(), 0);
+    await page.locator('#guide-dialog').screenshot({ path: `test-output/rule-assistant/objetivo-${width}.png` });
+    await page.locator('#guide-back').click();
+    await page.getByRole('button', { name: /^Componentes principais/ }).click();
+    await page.waitForSelector('.rule-result');
+    assert.equal(await page.locator('.rule-result:visible').count(), 1);
+    assert.equal(await page.locator('.rule-result').first().getAttribute('data-page'), '1');
+    assert.equal(await page.locator('.rule-result .rule-preview:visible').count(), 0);
+    assert.equal(await page.locator('.rule-inventory li:visible').count(), 8);
+    assert.match(await page.locator('.rule-inventory').innerText(), /18 ×\s*Grão de café/);
+    assert.match(await page.locator('.rule-notice').first().textContent(), /Lista parcial/);
+    assert.equal(await page.locator('#guide-search').isVisible(), false);
+    assert(await page.getByRole('button', { name: 'Ver no manual · p. 1' }).isVisible());
+    assert(await page.locator('#guide-dialog .dialog-body').evaluate((node) => node.scrollWidth <= node.clientWidth + 1));
+    assert.equal(await page.evaluate(() => calls.length), start);
+    await page.locator('#guide-dialog').screenshot({ path: `test-output/rule-assistant/coffee-topic-${width}.png` });
+    if (width !== 390) await page.locator('#guide-back').click();
+  }
+  await page.locator('#guide-ask').click();
+  await page.waitForSelector('.rule-assistant-answer');
+  assert.equal(await page.evaluate(() => calls.length), start + 1);
+  assert.match(await page.evaluate(() => calls.at(-1).question), /quantidades/);
+  assert.equal(await page.evaluate(() => calls.at(-1).context.page), 1);
   assert.deepEqual(errors, []);
   await page.evaluate(() => panel.close());
   await writeFile(

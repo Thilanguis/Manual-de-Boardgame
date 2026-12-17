@@ -8,7 +8,7 @@ import { searchKnowledge, queryWords } from './rule-relevance.js';
 import { contextualExcerpt } from './rule-passages.js';
 import { readableIndex } from './rule-layout.js';
 import { observeKnowledge } from './knowledge-observer.js';
-import { renderRuleReading } from './rule-reading.js';
+import { explicitInventory, renderRuleReading } from './rule-reading.js';
 import { createRuleAssistantPanel } from './rule-assistant-panel.js';
 import { assistantIdentity } from './rule-assistant-contract.js';
 
@@ -62,7 +62,7 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
     dialog.dataset.ruleView = next;
     queryForm.hidden = next === 'chat';
     view.hidden = next === 'chat';
-    back.textContent = next === 'chat' ? 'Voltar à pesquisa nos PDFs' : '← Voltar aos assuntos';
+    back.textContent = next === 'chat' ? '← Voltar à busca' : '← Voltar aos assuntos';
     back.hidden = next === 'pdf' && !input.value.trim();
     $('guide-mode').textContent = next === 'chat' ? 'CONVERSA COM GEMINI' : 'CONSULTAR REGRAS';
     if (next === 'chat') {
@@ -86,10 +86,16 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
   });
   function questionControls() {
     const permitted = repository.session.canRead && repository.session.canAskRules && !!repository.session.user?.uid;
+    if (selectedTopic && view.nextElementSibling !== queryForm) view.after(queryForm);
+    if (!selectedTopic && view.previousElementSibling !== queryForm) view.before(queryForm);
+    queryForm.classList.toggle('topic-selected', !!selectedTopic);
+    input.hidden = !!selectedTopic;
+    queryForm.querySelector('label').hidden = !!selectedTopic;
     ask.hidden = !permitted;
-    ask.disabled = !input.value.trim() || loading;
-    input.placeholder = permitted ? 'Pesquise nos PDFs ou pergunte ao Gemini…' : 'Pesquise uma regra nos PDFs…';
-    $('guide-query-help').textContent = permitted ? 'A busca nos PDFs é automática. O Gemini só é acionado ao enviar uma pergunta.' : 'Pesquise nos documentos ou escolha um assunto abaixo.';
+    ask.disabled = !input.value.trim() || (!!selectedTopic && resultsQuery !== input.value.trim());
+    ask.textContent = selectedTopic ? 'Aprofundar com Gemini' : 'Perguntar ao Gemini';
+    input.placeholder = permitted ? 'Ex.: O que acontece quando acaba o baralho?' : 'Pesquise uma regra nos PDFs…';
+    $('guide-query-help').textContent = selectedTopic ? '' : permitted ? 'Busca automática nos PDFs e resumos. A IA só responde ao enviar.' : 'Busca automática nos PDFs e resumos.';
   }
   const message = () => {
     status.textContent = [...errors.values()].join(' ');
@@ -136,8 +142,22 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
     card.dataset.match = result.matchType || 'direct';
     card.dataset.page = result.page || '';
     card.dataset.document = result.documentId || 'main';
-    card.append(el('h3', result.title), el('small', result.source));
-    if (result.needsPdf) card.append(el('p', 'Confira ilustrações e tabelas na página original do PDF.', 'rule-notice'));
+    const focused = selectedTopic && result === searchResults[0];
+    const origin = result.generated && !result.corrected && result.page ? 'Resumo por IA' : result.source;
+    card.append(el('h3', result.title));
+    if (!focused || !result.page) card.append(el('small', origin));
+    const illustrated = result.needsPdf && /componentes?|conte[uú]do|material|components?/i.test(result.title);
+    const items = illustrated && !result.needsTranslation && !result.translated ? explicitInventory(result.readingText || result.text) : [];
+    if (items.length) {
+      const list = el('ul', '', 'rule-inventory');
+      list.setAttribute('aria-label', 'Lista parcial de componentes');
+      for (const { quantity, name } of items) {
+        const item = el('li');
+        item.append(el('strong', quantity + ' ×'), el('span', name));
+        list.append(item);
+      }
+      card.append(list, el('p', 'Lista parcial. Confira os demais itens na página ilustrada.', 'rule-notice'));
+    } else if (result.needsPdf) card.append(el('p', illustrated ? 'Confira as peças e quantidades na página ilustrada. A extração de texto pode misturar as colunas.' : 'Confira ilustrações e tabelas na página original do PDF.', 'rule-notice'));
     if (result.editionUnconfirmed) card.append(el('small', 'Informação geral da obra · edição não confirmada'));
     if (result.needsTranslation)
       card.append(
@@ -166,10 +186,13 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
       }
       const preview = el('div', '', 'rule-preview');
       formattedText(preview, excerpt.preview, result.readingHeadings);
-      card.append(preview);
-      if (excerpt.hasMore) {
+      if (!illustrated) card.append(preview);
+      if (focused && !illustrated && excerpt.hasMore) {
+        preview.replaceChildren();
+        formattedText(preview, result.readingText || excerpt.text, result.readingHeadings);
+      } else if (excerpt.hasMore || illustrated) {
         const full = el('details', '', 'rule-full');
-        full.append(el('summary', result.generated || result.sectionId ? 'Ler explicação completa' : 'Ler trecho completo'));
+        full.append(el('summary', illustrated ? 'Ver texto extraído' : result.generated || result.sectionId ? 'Ler explicação completa' : 'Ler trecho completo'));
         formattedText(full, result.readingText || excerpt.text, result.readingHeadings);
         card.append(full);
       }
@@ -191,10 +214,15 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
     if (document?.documentType === 'expansao') card.append(el('p', 'Regra de expansão: aplica-se somente ao conteúdo desta expansão.', 'rule-notice'));
     if (result.page) {
       const referenceRow = el('div', '', 'rule-reference');
-      if (document) referenceRow.append(el('small', `${documentName(document)} · ${DOCUMENT_TYPES[document.documentType] || 'Manual'}${document.edition ? ' · edição ' + document.edition : ''}`));
+      if (document) {
+        const name = el('small', focused ? `${origin} · ${documentName(document)}` : documentName(document));
+        name.title = [name.textContent, DOCUMENT_TYPES[document.documentType], document.edition].filter(Boolean).join(' · ');
+        referenceRow.append(name);
+      }
       const reference = pageButton(result.page, result.sourceHash, result.documentId);
       if (reference) referenceRow.append(reference);
-      card.append(referenceRow);
+      if (illustrated) card.querySelector('.rule-notice').after(referenceRow);
+      else card.append(referenceRow);
     }
     if (/^https:\/\//.test(result.sourceUrl || '')) {
       const source = el('a', `Fonte · ${result.sourceLicense || 'consultar origem'} ↗`);
@@ -223,8 +251,11 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
       }
     }
     if (result.imageId) void image(result.imageId, card, result.caption);
-    const ask = assistant.action(result);
-    if (ask) card.append(ask);
+    const contextual = assistant.action(result);
+    if (contextual && (!selectedTopic || result !== searchResults[0])) {
+      contextual.textContent = 'Perguntar sobre este trecho';
+      (card.querySelector('.rule-reference') || card).append(contextual);
+    }
     return card;
   }
   const hasContent = () => indexes.length || knowledge?.sections.length || published?.sections.length;
@@ -239,19 +270,21 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
     back.hidden = true;
     view.dataset.query = '';
     view.replaceChildren();
+    const summary = el('details', '', 'rules-overview');
+    summary.append(el('summary', 'Visão geral do jogo'));
     const section = knowledge?.sections.find((section) => section.topic === 'visao-geral');
     if (section) {
       const result = searchKnowledge({ ...knowledge, sections: [section] }, section.title)[0];
-      if (result) view.append(resultCard(result));
+      if (result) summary.append(resultCard(result));
     } else {
       const section = published?.sections.find((section) => /visão geral|visao geral|objetivo/i.test(section.title));
-      if (section) view.append(resultCard({ ...section, source: 'Informação revisada', sourceHash: section.sourceHash || published.sourceHash, sectionId: section.id }));
+      if (section) summary.append(resultCard({ ...section, source: 'Informação revisada', sourceHash: section.sourceHash || published.sourceHash, sectionId: section.id }));
     }
     const topics = ruleTopics({ indexes, guide: published, knowledge, documents: gameDocuments(game) });
     if (topics.length) {
       const group = el('details', '', 'rules-topic-group');
       group.open = true;
-      group.append(el('summary', 'Assuntos encontrados nos documentos'));
+      group.append(el('summary', 'Explorar por assunto'));
       function navigation(items) {
         const nav = el('nav', '', 'rules-topics');
         nav.setAttribute('aria-label', 'Assuntos das regras');
@@ -259,23 +292,27 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
           const item = button(topic.title, () => {
             assistant.close();
             selectedTopic = topic.id;
+            resultsQuery = '';
             input.value = topic.title;
             renderSearch();
+            view.parentElement.scrollTop = 0;
+            back.focus({ preventScroll: true });
           });
           item.classList.add('rule-topic');
-          item.append(el('small', topic.sources.slice(0, 2).join(' · ')));
+          item.title = topic.sources.join(' · ');
           nav.append(item);
         }
         return nav;
       }
-      group.append(navigation(topics.slice(0, 12)));
-      if (topics.length > 12) {
+      group.append(navigation(topics.slice(0, 6)));
+      if (topics.length > 6) {
         const more = el('details', '', 'rules-more');
-        more.append(el('summary', `Mais assuntos (${topics.length - 12})`), navigation(topics.slice(12)));
+        more.append(el('summary', `Mais assuntos (${topics.length - 6})`), navigation(topics.slice(6)));
         group.append(more);
       }
       view.append(group);
     }
+    if (summary.childElementCount > 1) view.append(summary);
     if (!hasContent()) {
       view.append(
         el('p', emptyMessage()),
@@ -285,7 +322,7 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
           void openManual(selected);
         }),
       );
-    } else if (!section && !view.querySelector('.rule-result')) view.prepend(el('p', 'Pesquise uma regra ou escolha um assunto.'));
+    }
   }
   function renderResults(results) {
     view.dataset.query = input.value.trim();
@@ -307,14 +344,16 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
       });
       view.append(details);
     }
-    if (direct.length) {
-      for (const result of direct.slice(0, 3)) view.append(resultCard(result));
-      more('Mais resultados', direct.slice(3));
+    if (selectedTopic) {
+      view.append(resultCard(results[0]));
+      more('Outras fontes e trechos', results.slice(1));
+    } else if (direct.length) {
+      view.append(resultCard(direct[0]));
+      more('Mais resultados', direct.slice(1));
       more('Trechos relacionados', related);
     } else {
-      view.append(el('p', 'Não encontramos uma resposta direta. Estes trechos podem ajudar.', 'rules-related-notice'), el('h3', 'Trechos relacionados'));
-      for (const result of related.slice(0, 3)) view.append(resultCard(result));
-      more('Mais trechos relacionados', related.slice(3));
+      view.append(el('p', 'Não encontramos uma resposta direta. Este trecho pode ajudar.', 'rules-related-notice'), resultCard(related[0]));
+      more('Mais trechos relacionados', related.slice(1));
     }
   }
   function renderSearch() {
@@ -335,6 +374,7 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
     } else {
       searchResults = data.results;
       resultsQuery = data.query;
+      questionControls();
       renderResults(data.results);
     }
   };
@@ -429,13 +469,15 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
     if (mode === 'chat') {
       assistant.hide();
       renderSearch();
-      input.focus({ preventScroll: true });
+      (selectedTopic ? back : input).focus({ preventScroll: true });
       return;
     }
     ++searchSequence;
     clearTimeout(timer);
     assistant.close();
     selectedTopic = null;
+    errors.delete('assistant');
+    message();
     input.value = '';
     overview();
     view.parentElement.scrollTop = 0;
@@ -450,14 +492,21 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
     close();
   });
   input.oninput = () => {
-    questionControls();
     selectedTopic = null;
+    errors.delete('assistant');
+    questionControls();
     back.hidden = !input.value.trim();
     ++searchSequence; // Descarta respostas antigas antes do próximo debounce.
     view.dataset.query = '';
     view.replaceChildren(el('p', 'Pesquisando…'));
     clearTimeout(timer);
     timer = setTimeout(renderSearch, 150);
+  };
+  input.onkeydown = (event) => {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing && !ask.hidden) {
+      event.preventDefault();
+      ask.click();
+    }
   };
   queryForm.onsubmit = (event) => {
     event.preventDefault();
@@ -469,10 +518,22 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
     if (ask.hidden || ask.disabled || !game) return;
     const query = input.value.trim();
     const compatible = (doc) => doc && (!game.edition || !doc.edition || game.edition === doc.edition);
-    const result = resultsQuery === query && searchResults.find((result) => result.page && compatible(findDocument(game, result.documentId || 'main')));
-    const doc = gameDocuments(game).find((doc) => compatible(doc) && doc.documentType !== 'expansao');
-    const reference = result || (doc && { title: 'Regras do jogo', documentId: doc.id, sourceHash: doc.manual.sha256, page: 1, documentName: documentName(doc) });
-    if (!reference || !assistant.ask(query, reference)) {
+    const result =
+      resultsQuery === query &&
+      searchResults.find((item) => {
+        if (selectedTopic && item !== searchResults[0]) return false;
+        const doc = findDocument(game, item.documentId || 'main');
+        return item.page && compatible(doc) && item.sourceHash === doc.manual.sha256 && (selectedTopic || doc.documentType !== 'expansao');
+      });
+    const primary = findDocument(game);
+    const doc = compatible(primary) && primary.documentType !== 'expansao' ? primary : gameDocuments(game).find((doc) => compatible(doc) && doc.documentType !== 'expansao');
+    const reference = result || (doc && !(selectedTopic && searchResults[0]?.page) && { title: 'Regras do jogo', documentId: doc.id, sourceHash: doc.manual.sha256, page: 1, documentName: documentName(doc) });
+    const question = !selectedTopic
+      ? query
+      : /^(componentes?( principais)?|conteudo|material|pecas)$/.test(selectedTopic)
+        ? 'Quais são os componentes do jogo? Liste as quantidades, para que servem e como são usados na partida.'
+        : `Como funciona “${query}” na prática? Explique as condições, a sequência, o resultado e as exceções aplicáveis.`;
+    if (!reference || !assistant.ask(question, reference, !selectedTopic)) {
       errors.set('assistant', 'Não há documento compatível para esta pergunta. Confira os PDFs e a edição do jogo.');
       message();
     }

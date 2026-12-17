@@ -639,26 +639,36 @@
           <svg><use href="#i-close" /></svg>
         </button>
       </div>
+      <nav class="management-tabs" aria-label="Gerenciar jogo">
+        <button data-game-management="manage-documents-section" aria-controls="manage-documents-section">
+          <svg aria-hidden="true"><use href="#i-book" /></svg>
+          PDFs
+        </button>
+        <button data-game-management="manage-information" aria-controls="manage-information">
+          <svg aria-hidden="true"><use href="#i-info" /></svg>
+          Informações
+        </button>
+        <button data-game-management="manage-rules" aria-controls="manage-rules">
+          <svg aria-hidden="true"><use href="#i-grid" /></svg>
+          Regras
+        </button>
+      </nav>
       <div class="dialog-body">
-        <nav class="management-tabs" aria-label="Gerenciar jogo">
-          <button class="button secondary" data-game-management="manage-documents-section">PDFs</button>
-          <button class="button secondary" data-game-management="manage-information">Informações</button>
-          <button class="button secondary" data-game-management="manage-rules">Regras</button>
-        </nav>
         <section id="manage-documents-section">
-          <h3>PDFs do jogo</h3>
           <div id="manage-documents"></div>
         </section>
         <section id="manage-information" hidden>
-          <h3>Informações do jogo</h3>
-          <button class="button secondary" id="edit-game">
-            <svg><use href="#i-edit" /></svg>
-            Editar informações
-          </button>
+          <div class="management-heading">
+            <h3>Ficha do jogo</h3>
+            <button class="button secondary small" id="edit-game">
+              <svg><use href="#i-edit" /></svg>
+              Editar informações
+            </button>
+          </div>
           <div id="saved-game-information"></div>
         </section>
         <section id="manage-rules" hidden>
-          <h3>Manutenção das regras</h3>
+          <h3>Guia de regras</h3>
           <div id="game-knowledge-admin"></div>
         </section>
       </div>
@@ -676,12 +686,12 @@
         <p id="guide-status" role="status" aria-live="polite" hidden></p>
         <button id="guide-back" class="button secondary small rules-back" type="button" hidden>← Voltar aos assuntos</button>
         <form id="guide-query-form" class="guide-query-form" role="search" aria-label="Pesquisar ou perguntar sobre regras">
-          <input id="guide-search" type="search" placeholder="Pesquise nos PDFs ou pergunte ao Gemini…" aria-label="Regra ou pergunta" maxlength="1000" aria-describedby="guide-query-help" />
+          <label for="guide-search">Qual é a sua dúvida?</label>
+          <textarea id="guide-search" rows="2" placeholder="Ex.: O que acontece quando acaba o baralho?" maxlength="1000" aria-describedby="guide-query-help"></textarea>
           <div class="guide-query-actions">
-            <button type="submit" class="button secondary small">Pesquisar nos PDFs</button>
+            <small id="guide-query-help">A busca nos PDFs é automática.</small>
             <button type="button" id="guide-ask" class="button primary small" hidden>Perguntar ao Gemini</button>
           </div>
-          <small id="guide-query-help">A busca nos PDFs é automática. O Gemini só é acionado ao enviar uma pergunta.</small>
         </form>
         <div id="guide-content"></div>
       </div>

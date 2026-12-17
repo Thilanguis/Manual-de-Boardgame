@@ -37,12 +37,10 @@ export function createRuleAssistantPanel({ repository, container, getGame, pageB
   const heading = el('h3'),
     contextLabel = el('p', '', 'muted'),
     transcript = el('div', '', 'rule-conversation');
+  heading.tabIndex = -1;
   const header = el('div', '', 'rule-chat-header');
-  header.append(
-    heading,
-    button('Nova conversa', () => reset()),
-  );
-  const intro = el('p', 'Faça uma pergunta. Primeiro consulto os PDFs do jogo; se faltar informação, busco complemento na internet.', 'muted');
+  header.append(heading);
+  const intro = el('p', 'O Gemini usa trechos dos PDFs e pode buscar fontes na internet se faltar informação.', 'muted');
   const past = el('details', '', 'rule-conversation-history'),
     pastLabel = el('summary'),
     history = el('div'),
@@ -64,7 +62,8 @@ export function createRuleAssistantPanel({ repository, container, getGame, pageB
   const cancel = button('Cancelar pergunta', () => stop('Pergunta cancelada. Nenhuma repetição automática será feita.'));
   cancel.hidden = true;
   const actions = el('div', '', 'rule-assistant-actions');
-  actions.append(send, cancel);
+  const restart = button('Nova conversa', () => reset());
+  actions.append(send, cancel, restart);
   form.append(label, actions);
   panel.append(header, contextLabel, intro, transcript, status, form);
   container.append(panel);
@@ -80,6 +79,8 @@ export function createRuleAssistantPanel({ repository, container, getGame, pageB
     status.textContent = message;
     status.hidden = !message;
     panel.dataset.state = state;
+    header.classList.toggle('sr-only', state === 'ready');
+    restart.hidden = !latest.childElementCount || state === 'pending';
   }
   function stop(message = '') {
     revision++;
@@ -90,17 +91,18 @@ export function createRuleAssistantPanel({ repository, container, getGame, pageB
     notice(message, message ? 'error' : '');
     if (message && latest.firstElementChild) latest.firstElementChild.dataset.failed = 'true';
   }
-  function reset() {
+  function reset(focus = true) {
     stop();
     conversationId = crypto.randomUUID();
     history.replaceChildren();
     latest.replaceChildren();
+    restart.hidden = true;
     past.hidden = true;
     past.open = false;
     intro.hidden = false;
     input.value = '';
     label.firstChild.textContent = 'Sua pergunta';
-    input.focus();
+    if (focus) input.focus();
   }
   function close() {
     stop();
@@ -128,20 +130,27 @@ export function createRuleAssistantPanel({ repository, container, getGame, pageB
   }
   function answerCard(answer, cached) {
     const card = el('article', '', 'rule-assistant-answer');
-    card.append(el('h4', 'Resposta do Gemini'));
     const references = (answer.blocks || []).flatMap((b) => b.citations || []);
     const manual = references.some((r) => r.source === 'manual'),
       online = references.some((r) => r.source !== 'manual');
-    card.append(el('p', `Interpretação da IA · Base: ${manual && online ? 'PDFs e internet' : manual ? 'PDFs do jogo' : online ? 'Internet' : 'evidência insuficiente'}${cached ? ' · resposta reutilizada' : ''}.`, 'rule-answer-basis'));
+    const provenance = el('div', '', 'rule-provenance');
+    provenance.append(el('span', `Interpretação da IA · ${manual && online ? 'PDFs e internet' : manual ? 'PDFs do jogo' : online ? 'Internet' : 'evidência insuficiente'}${cached ? ' · resposta reutilizada' : ''}`, 'rule-answer-basis'));
     const searched = ['web-searched', 'searched', 'partial', 'no-match', 'web-no-match', 'web-answer-unavailable'].includes(answer.external);
-    card.append(
+    provenance.append(
       el(
-        'p',
-        searched ? 'Internet: consultada nesta pergunta.' : ['web-rate-limit', 'web-not-authorized', 'web-unavailable'].includes(answer.external) ? 'Internet: tentativa não concluída.' : 'Internet: não consultada nesta pergunta.',
+        'span',
+        cached
+          ? 'Sem nova busca na internet.'
+          : searched
+            ? 'Internet: consultada nesta pergunta.'
+            : ['web-rate-limit', 'web-not-authorized', 'web-unavailable'].includes(answer.external)
+              ? 'Internet: tentativa não concluída.'
+              : 'Internet: não consultada nesta pergunta.',
         'rule-answer-internet',
       ),
     );
-    if (answer.insufficient) card.append(el('p', 'As evidências não permitem responder completamente. Confira os documentos originais.', 'rule-notice'));
+    card.append(provenance);
+    if (answer.insufficient) card.append(el('p', 'As fontes disponíveis não esclarecem toda a pergunta.', 'rule-notice'));
     const sources = el('details', '', 'rule-answer-sources'),
       sourcesLabel = el('summary');
     sources.append(sourcesLabel);
@@ -187,7 +196,9 @@ export function createRuleAssistantPanel({ repository, container, getGame, pageB
       }
       card.append(part);
     }
-    sourcesLabel.textContent = `Fontes e trechos utilizados (${entries.size})`;
+    const pages = [...new Set(references.filter((r) => r.source === 'manual').map((r) => r.page))];
+    const singleDocument = new Set(references.map((r) => r.documentId)).size === 1;
+    sourcesLabel.textContent = manual && !online && singleDocument ? `Conferir no PDF · ${pages.length === 1 ? 'página' : 'páginas'} ${pages.join(', ')}` : `Conferir fontes (${entries.size})`;
     if (entries.size) card.append(sources);
     if (answer.insufficient || ['partial', 'web-rate-limit', 'web-not-authorized', 'web-unavailable', 'web-answer-unavailable', 'web-no-match'].includes(answer.external)) card.append(el('p', externalMessage(answer.external), 'muted'));
     if (typeof answer.searchSuggestions === 'string' && answer.searchSuggestions.length <= 24000) {
@@ -221,7 +232,8 @@ export function createRuleAssistantPanel({ repository, container, getGame, pageB
     const timeout = setTimeout(() => stop('A pergunta excedeu o tempo de espera. Nenhuma repetição automática foi feita.'), limits.timeoutMs + 5000);
     send.disabled = true;
     cancel.hidden = false;
-    notice('Consultando os PDFs. Se faltar informação, pesquisarei na internet…', 'pending');
+    notice('Consultando as regras do jogo…', 'pending');
+    if (document.activeElement === input) heading.focus({ preventScroll: true });
     turn.scrollIntoView({ block: 'nearest' });
     try {
       const result = await repository.askRules(game, { question, context: selected, conversationId }, { signal: control.signal });
@@ -261,10 +273,11 @@ export function createRuleAssistantPanel({ repository, container, getGame, pageB
     heading.textContent = general ? 'Pergunta sobre o jogo' : `Perguntar sobre: ${selected.topic}`;
     contextLabel.textContent = general ? 'Consulta aos documentos compatíveis do jogo.' : `Assunto selecionado no PDF · página ${result.page}.`;
     panel.hidden = false;
-    reset();
+    reset(false);
     input.value = question;
     onOpen();
-    input.focus({ preventScroll: true });
+    if (!question.trim()) input.focus({ preventScroll: true });
+    else heading.focus({ preventScroll: true });
     return true;
   }
   return {
@@ -273,8 +286,8 @@ export function createRuleAssistantPanel({ repository, container, getGame, pageB
       panel.hidden = true;
       onClose();
     },
-    ask(question, result) {
-      if (!question.trim() || !open(result, question, undefined, true)) return false;
+    ask(question, result, general = true) {
+      if (!question.trim() || !open(result, question, undefined, general)) return false;
       form.requestSubmit();
       return true;
     },

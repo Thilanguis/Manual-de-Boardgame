@@ -1427,23 +1427,13 @@ body:not(.access-approved) > #reader {
   margin-top: 0.35rem;
   color: var(--muted, #aaa);
 }
-.document-actions details,
 .document-management {
   width: 100%;
 }
-.document-actions summary,
-.document-management summary,
-#detail-admin > summary {
+.document-row summary,
+.document-management summary {
   cursor: pointer;
   padding-block: 0.5rem;
-}
-.document-actions details[open] {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-.document-actions details[open] > button {
-  margin: 0.3rem;
 }
 #detail-admin {
   margin-top: 1rem;
@@ -1461,16 +1451,36 @@ body:not(.access-approved) > #reader {
 .game-manage-entry {
   margin-top: 1.5rem;
 }
+
 .management-tabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  margin-bottom: 1.5rem;
+  padding: 0 26px;
+  border-bottom: 1px solid var(--line);
+  gap: 22px;
+}
+.management-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  font-weight: 650;
+  font-size: 14px;
+  padding: 0 5px;
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+}
+.management-tabs button:hover {
+  color: var(--text);
+}
+.management-tabs svg {
+  width: 17px;
+  height: 17px;
 }
 .management-tabs [aria-pressed='true'] {
-  border-color: #dc2646;
-  color: #fff;
-  background: #3a1820;
+  color: var(--text);
+  box-shadow: inset 0 -3px var(--red);
 }
 .management-danger {
   border-top: 1px solid #363638;
@@ -1496,12 +1506,231 @@ body:not(.access-approved) > #reader {
   align-items: start;
   gap: 0.7rem;
 }
-.game-management-dialog .document-actions details {
-  flex: 1 0 100%;
+
+.game-management-dialog .dialog-header {
+  border: 0;
+  padding-bottom: 10px;
 }
-.game-management-dialog .document-list > label {
-  align-self: start;
-  margin-bottom: 1rem;
+.game-management-dialog h3 {
+  font-size: 17px;
+  margin: 0;
+}
+.game-management-dialog section {
+  overflow-wrap: anywhere;
+}
+.management-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+#manage-documents {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  margin: 0;
+  gap: 12px;
+}
+#manage-documents > :not(h3, .add-documents) {
+  grid-column: 1/-1;
+}
+#manage-documents > .add-documents::before {
+  content: '+';
+  font-size: 18px;
+  font-weight: 400;
+}
+#manage-documents > .document-row {
+  padding: 16px 18px;
+  position: relative;
+  border-radius: 12px;
+}
+.document-file-info {
+  display: grid;
+  gap: 5px;
+  padding-right: 156px;
+}
+.document-file-info strong {
+  font-size: 15px;
+  line-height: 1.4;
+}
+.document-file-info small,
+.document-preparation,
+.management-missing,
+.management-analysis p,
+.knowledge-summary span {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.document-file-info small:first-child {
+  color: var(--source-tone);
+  font-weight: 650;
+}
+.document-file-info .document-warning {
+  color: #efc483;
+}
+.document-row summary {
+  position: absolute;
+  top: 16px;
+  right: 18px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  font-weight: 650;
+  border-radius: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+}
+.document-row summary::-webkit-details-marker {
+  display: none;
+}
+.document-row summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  margin-bottom: 3px;
+}
+.document-row details[open] summary::after {
+  transform: rotate(225deg);
+  margin-bottom: -3px;
+}
+.document-row details[open] summary,
+.document-row summary:hover {
+  background: #ffffff09;
+}
+.document-row details[open],
+.document-preparation,
+.management-analysis,
+.management-missing {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.document-row .document-actions {
+  margin: 0 0 16px;
+}
+.document-fields,
+.management-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
+}
+.document-fields {
+  margin-bottom: 16px;
+}
+.document-fields label,
+.management-facts dt {
+  font-size: 13px;
+  color: var(--muted);
+}
+.document-fields input:not([type='file']),
+.document-fields select {
+  margin: 5px 0 0;
+  font-size: 15px;
+}
+.document-preparation p {
+  margin: 6px 0;
+}
+.document-preparation small {
+  font-size: inherit;
+  display: block;
+}
+.document-preparation button {
+  margin-top: 8px;
+}
+.management-facts {
+  margin: 20px 0 0;
+  gap: 18px 24px;
+}
+.management-facts dd {
+  margin: 4px 0 0;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.fact-description {
+  grid-column: 1/-1;
+}
+.management-missing summary {
+  cursor: pointer;
+}
+.knowledge-summary {
+  color: var(--source-tone);
+  font-size: 14px;
+  margin: 8px 0 20px;
+}
+.management-analysis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.management-analysis p {
+  margin: 0;
+  flex: 1 1 260px;
+}
+#game-knowledge-admin details p {
+  font-size: 14px;
+  line-height: 1.5;
+}
+#game-knowledge-admin textarea {
+  min-height: 140px;
+}
+@media (max-width: 600px) {
+  .management-tabs {
+    padding: 0 12px;
+    gap: 4px;
+  }
+  .management-tabs button {
+    flex: 1 1 auto;
+    font-size: 13px;
+  }
+  .management-tabs svg {
+    display: none;
+  }
+  #game-management-dialog .dialog-body {
+    padding: 16px;
+  }
+  #manage-documents > .document-row {
+    padding: 14px;
+  }
+  .document-file-info {
+    padding: 0;
+  }
+  .document-row summary {
+    position: static;
+    justify-content: space-between;
+    margin-top: 12px;
+  }
+  .document-row details[open] {
+    border: 0;
+    padding: 0;
+    margin: 0;
+  }
+  .document-row .document-actions {
+    margin-top: 12px;
+  }
+  .document-fields {
+    grid-template-columns: 1fr;
+  }
+  .document-fields input:not([type='file']),
+  .document-fields select {
+    font-size: 16px;
+  }
+  .management-danger {
+    padding: 6px 16px;
+  }
+  .management-facts {
+    gap: 14px;
+  }
+  .management-analysis .button {
+    width: 100%;
+  }
 }
 .registration-pdfs {
   min-width: 0;
@@ -1962,11 +2191,9 @@ dialog input[type='checkbox'] {
 .storage-status a {
   color: var(--source-tone);
 }
-.management-tabs .button,
 .admin-tabs .button {
   color: var(--muted);
 }
-.management-tabs [aria-pressed='true'],
 .admin-tabs [aria-pressed='true'] {
   color: #e0d0f0;
   border-color: #bca0d578;
@@ -1978,13 +2205,12 @@ dialog input[type='checkbox'] {
   border-color: #dfd4e82b;
   background: #dfd4e803;
 }
-.document-actions summary,
+.document-row summary,
 .document-management > summary,
 .storage-status > summary,
 .account-advanced > summary {
   color: var(--source-tone);
 }
-.document-actions details[open],
 .storage-status[open] {
   border-color: #b2c9c13b;
   background: #b2c9c106;
@@ -2030,15 +2256,15 @@ dialog input[type='checkbox'] {
   border-radius: 5px;
   padding: 0.1rem 0.35rem;
 }
-.document-actions summary:hover,
+.document-row summary:hover,
 #game-knowledge-admin summary:hover,
 .storage-status > summary:hover {
   text-decoration: underline;
   text-underline-offset: 4px;
 }
-.management-tabs .button:focus-visible,
+.management-tabs button:focus-visible,
 .admin-tabs .button:focus-visible,
-.document-actions summary:focus-visible,
+.document-row summary:focus-visible,
 #game-knowledge-admin summary:focus-visible,
 .storage-status > summary:focus-visible {
   outline: 2px solid var(--ai-tone);

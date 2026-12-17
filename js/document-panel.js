@@ -8,6 +8,12 @@ const el = (tag, text) => {
   if (text) node.textContent = text;
   return node;
 };
+function searchNotice(job, blocked) {
+  if (job.state === 'partial') return ' · Busca parcial';
+  if (job.state === 'ready') return '';
+  if (blocked || job.state === 'paused') return ' · Preparo pausado';
+  return job.state === 'attention' ? ' · Falha na preparação' : '';
+}
 export function createDocumentPanel({ root, readRoot, repository, queue, openManual, onNotice, onSaved }) {
   let game,
     sequence = 0,
@@ -146,6 +152,8 @@ export function createDocumentPanel({ root, readRoot, repository, queue, openMan
       readRoot?.append(row);
     }
     if (!repository.session.canEdit && !repository.session.canDelete) return;
+    const heading = el('h3', documents.length === 1 ? '1 arquivo' : `${documents.length} arquivos`);
+    root.append(heading);
     if (repository.session.canEdit && pendingLinks.length) {
       const pending = el('article');
       pending.className = 'document-link-pending';
@@ -170,40 +178,49 @@ export function createDocumentPanel({ root, readRoot, repository, queue, openMan
         }),
       );
     }
-    for (const doc of gameDocuments(game)) {
+    for (const doc of documents) {
       const row = el('article');
       row.className = 'document-row';
       row.dataset.documentId = doc.id;
       const job = queue.entries().find((j) => j.gameId === game.id && j.documentId === doc.id && j.sourceHash === doc.manual.sha256);
-      row.append(
-        el('strong', documentName(doc)),
-        el(
-          'p',
-          `${DOCUMENT_TYPES[doc.documentType]}${doc.id === primaryDocumentId(game) ? ' · Principal' : ''} · ${{ 'pt-BR': 'Português', pt: 'Português', en: 'Inglês', fr: 'Francês' }[doc.language] || 'Idioma não identificado'} · ${doc.manual.pages} ${doc.manual.pages === 1 ? 'página' : 'páginas'}`,
-        ),
-      );
+      const info = el('div');
+      info.className = 'document-file-info';
+      const kind = el('small', DOCUMENT_TYPES[doc.documentType] || 'Complemento');
+      if (doc.id === primaryDocumentId(game)) kind.append(el('span', ' · Principal'));
+      const languageName = { 'pt-BR': 'Português', pt: 'Português', en: 'Inglês', fr: 'Francês' }[doc.language];
+      const pages = `${doc.manual.pages} ${doc.manual.pages === 1 ? 'página' : 'páginas'}`;
+      const metadata = el('small', [pages, languageName, doc.edition].filter(Boolean).join(' · '));
+      info.append(kind, el('strong', documentName(doc)), metadata);
+      row.append(info);
+      const preparation = el('div');
+      preparation.className = 'document-preparation';
       const paused = blocked && job && !['ready', 'partial'].includes(job.state);
       if (job) {
         const badge = el('small', `${PREPARATION_LABELS[paused ? 'paused' : job.state]}${!paused && job.total && ['analyzing', 'ocr'].includes(job.state) && repository.session.canEdit ? ` · ${job.current} de ${job.total} páginas` : ''}`);
         badge.dataset.preparationStatus = doc.id;
-        row.append(badge);
+        preparation.append(badge);
         if (!paused && ['analyzing', 'ocr', 'translating'].includes(job.state) && repository.session.canEdit) {
           const progress = el('progress');
           progress.max = job.total || 1;
           progress.value = job.current || 0;
-          row.append(progress);
+          preparation.append(progress);
         }
         const reason = el('p', repository.session.canEdit && !paused ? job.error || (job.state === 'paused' ? 'Pausado por você.' : '') : '');
         reason.dataset.preparationReason = doc.id;
         reason.hidden = !reason.textContent;
-        row.append(reason);
-        if (job.translationPending) row.append(el('p', doc.language === 'other' ? 'Confirme o idioma para preparar a tradução.' : 'Tradução pendente. O original continua disponível.'));
+        preparation.append(reason);
+        if (job.translationPending) preparation.append(el('p', doc.language === 'other' ? 'Confirme o idioma para preparar a tradução.' : 'Tradução pendente. O original continua disponível.'));
+        const warning = el('span', searchNotice(job, blocked));
+        warning.className = 'document-warning';
+        metadata.append(warning);
       }
       const actions = el('div');
       actions.className = 'document-actions';
       if (repository.session.canEdit) {
         const settings = el('details');
-        settings.append(el('summary', 'Editar dados'));
+        const summary = el('summary', 'Opções do PDF');
+        summary.setAttribute('aria-label', `Opções do PDF: ${documentName(doc)}`);
+        settings.append(summary);
         const name = el('input');
         name.value = doc.name;
         name.maxLength = 160;
@@ -217,7 +234,7 @@ export function createDocumentPanel({ root, readRoot, repository, queue, openMan
           type.append(option);
         }
         const edition = el('input');
-        edition.value = doc.edition;
+        edition.value = doc.edition || '';
         edition.maxLength = 100;
         edition.setAttribute('aria-label', 'Edição do documento');
         const language = el('select');
@@ -225,16 +242,23 @@ export function createDocumentPanel({ root, readRoot, repository, queue, openMan
         for (const value of ['pt-BR', 'en', 'fr', 'other']) {
           const option = el('option', { 'pt-BR': 'Português', en: 'Inglês', fr: 'Francês', other: 'Não identificado' }[value]);
           option.value = value;
-          option.selected = value === doc.language;
+          option.selected = value === (languageName ? (doc.language === 'pt' ? 'pt-BR' : doc.language) : 'other');
           language.append(option);
         }
-        settings.append(
-          name,
-          type,
-          edition,
-          language,
-          button('Salvar alterações', async () => saved(await repository.saveDocument(game, { ...doc, name: name.value.trim(), documentType: type.value, edition: edition.value.trim(), language: language.value }))),
-        );
+        const fields = el('div');
+        fields.className = 'document-fields';
+        for (const [caption, control] of [
+          ['Nome do PDF', name],
+          ['Tipo', type],
+          ['Edição', edition],
+          ['Idioma', language],
+        ]) {
+          const label = el('label', caption);
+          label.append(control);
+          fields.append(label);
+        }
+        const save = button('Salvar alterações', async () => saved(await repository.saveDocument(game, { ...doc, name: name.value.trim(), documentType: type.value, edition: edition.value.trim(), language: language.value })));
+        save.className = 'button primary small';
         const replace = el('input');
         replace.type = 'file';
         replace.accept = 'application/pdf';
@@ -247,10 +271,14 @@ export function createDocumentPanel({ root, readRoot, repository, queue, openMan
             await saved(await repository.saveDocument(game, { ...doc, expectedSourceHash: doc.manual.sha256, manual: info.manual, language: info.language }, file));
           });
         replace.hidden = true;
-        const replaceButton = button('Substituir PDF', () => {});
+        const replaceButton = el('button', 'Substituir PDF');
+        replaceButton.type = 'button';
+        replaceButton.className = 'button secondary small';
+        replaceButton.disabled = busy;
         replaceButton.onclick = () => replace.click();
         actions.append(replaceButton, replace);
-        actions.append(settings);
+        settings.append(actions, fields, save);
+        row.append(settings);
         if (repository.session.isOwner && doc.id !== primaryDocumentId(game)) actions.append(button('Tornar principal', async () => saved(await repository.setPrimaryDocument(game, doc.id))));
         const pause = button('Pausar', () => queue.pause(game, doc)),
           resume = button(job?.state === 'partial' ? 'Tentar novamente' : 'Retomar', () => queue.resume(game, doc, { retryFailed: job?.state === 'partial' }));
@@ -258,20 +286,23 @@ export function createDocumentPanel({ root, readRoot, repository, queue, openMan
         resume.dataset.preparationAction = 'resume';
         pause.hidden = !!blocked || !job || !['analyzing', 'ocr', 'translating'].includes(job.state);
         resume.hidden = !!blocked || !job || !['paused', 'attention', 'partial'].includes(job.state);
-        settings.append(pause, resume);
+        preparation.append(pause, resume);
+        if (job) settings.append(preparation);
         if (repository.session.canDelete && gameDocuments(game).length > 1 && doc.id !== primaryDocumentId(game))
           actions.append(
             button('Remover PDF', async () => {
               if (confirm(`Remover “${doc.name}”? Os demais documentos serão mantidos.`)) await saved(await repository.removeDocument(game, doc.id));
             }),
           );
-      }
-      row.append(actions);
+      } else if (job) row.append(preparation);
       root.append(row);
     }
     if (repository.session.canEdit && gameDocuments(game).length < 12) {
-      const label = el('label', 'Adicionar PDFs');
-      label.className = 'button secondary';
+      const label = el('button', 'Adicionar PDFs');
+      label.type = 'button';
+      label.disabled = busy;
+      label.className = 'button primary small add-documents';
+      label.setAttribute('aria-label', 'Adicionar PDFs');
       const input = el('input');
       input.type = 'file';
       input.multiple = true;
@@ -280,8 +311,8 @@ export function createDocumentPanel({ root, readRoot, repository, queue, openMan
       input.onchange = () => void run(() => addFiles(game, input.files));
       input.hidden = true;
       input.setAttribute('aria-label', 'Adicionar PDFs');
-      label.append(input);
-      root.prepend(label);
+      label.onclick = () => input.click();
+      heading.after(label, input);
     }
     if (repository.session.canDelete && pendingRemovals.length) {
       const pending = el('details');
@@ -307,6 +338,8 @@ export function createDocumentPanel({ root, readRoot, repository, queue, openMan
         for (const row of root.querySelectorAll('[data-document-id]')) {
           const job = queue.entries().find((j) => j.gameId === game?.id && j.documentId === row.dataset.documentId);
           const badge = row.querySelector('[data-preparation-status]');
+          const warning = row.querySelector('.document-warning');
+          if (warning && job) warning.textContent = searchNotice(job, blocked);
           if (badge && job)
             badge.textContent =
               PREPARATION_LABELS[blocked && !['ready', 'partial'].includes(job.state) ? 'paused' : job.state] +

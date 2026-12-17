@@ -62,7 +62,10 @@ try {
     await panel.open(readingGame);
   });
   await page.locator('#guide-search').fill('combate');
-  await page.waitForFunction(() => document.querySelector('#guide-content').dataset.query === 'combate' && document.querySelectorAll('.rule-result').length === 2);
+  await page.waitForFunction(() => document.querySelector('#guide-content').dataset.query === 'combate' && document.querySelector('.rule-result'));
+  assert.equal(await page.locator('.rule-result:visible').count(), 1);
+  await page.locator('.rules-more > summary').first().click();
+  await page.waitForFunction(() => document.querySelectorAll('.rule-result').length === 2);
   assert.match(await page.locator('#guide-content').textContent(), /Manual inglês/);
   assert.match(await page.locator('#guide-content').textContent(), /FAQ francês/);
   const first = page.locator('.rule-result').first();

@@ -1,7 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readingBlocks } from '../js/rule-reading.js';
+import { explicitInventory, readingBlocks } from '../js/rule-reading.js';
 import { repeatedMargins, columnLayout } from '../js/rule-layout.js';
+
+test('lista ilustrada separa somente rótulos completos e não infere totais ou associações entre linhas', () => {
+  assert.deepEqual(explicitInventory('4 Tabuleiros de 24 Fichas de\nJogador (6 de cada cor)\n18 × Grão de café 12 × Leite\n1 × Ficha de\nJogador Inicial'), [
+    { quantity: '18', name: 'Grão de café' },
+    { quantity: '12', name: 'Leite' },
+  ]);
+  assert.deepEqual(explicitInventory('1 × Carta\n2 × Carta'), []);
+  assert.deepEqual(explicitInventory('2 × 3 = 6\n12 × Fichas de 8 Cartas'), []);
+});
 
 test('leitura conserva títulos, listas, sequência e exceções sem fabricar etapas', () => {
   const text =

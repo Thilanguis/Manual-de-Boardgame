@@ -53,18 +53,22 @@ try {
       });
       panel.open({ id: 'fixture' });
     });
+    await page.getByText('Revisar assuntos salvos', { exact: true }).click();
+    await page.locator('.knowledge-section > summary').click();
+    assert.equal(await page.locator('textarea').inputValue(), 'Conteúdo já revisado e salvo.');
+    assert.equal(generations, 0, 'Revisar assuntos salvos não dispara IA');
     if (reason === 'untagged') {
       await page.waitForFunction(() => document.querySelector('.knowledge-status')?.textContent.includes('O limite interno do Acervo foi removido'));
       assert.equal(generations, 0, 'abrir o registro legado não inicia geração');
-      assert.equal(await page.getByRole('button', { name: 'Atualizar conhecimento com IA' }).isDisabled(), false);
+      assert.equal(await page.getByRole('button', { name: 'Analisar PDFs com IA' }).isDisabled(), false);
     }
-    await page.getByRole('button', { name: 'Atualizar conhecimento com IA' }).click();
+    await page.getByRole('button', { name: 'Analisar PDFs com IA' }).click();
     await page.waitForFunction(
-      (text) => document.querySelector('.knowledge-status').textContent === text,
+      (text) => document.querySelector('.knowledge-status')?.textContent === text && !document.querySelector('.management-analysis button')?.disabled,
       reason === 'provider' ? message : 'O limite interno do Acervo foi removido. Solicite uma nova análise para completar as informações. O conhecimento salvo foi preservado.',
     );
     assert.equal(generations, 1);
-    assert.equal(await page.getByRole('button', { name: 'Atualizar conhecimento com IA' }).isDisabled(), false);
+    assert.equal(await page.getByRole('button', { name: 'Analisar PDFs com IA' }).isDisabled(), false);
     assert.equal(await page.locator('textarea').inputValue(), 'Conteúdo já revisado e salvo.');
     if (reason !== 'provider') assert.doesNotMatch(await page.locator('#knowledge').textContent(), /Nova tentativa disponível em|5 gerações/);
     assert.doesNotMatch(await page.locator('#knowledge').textContent(), /Drive não respondeu/);

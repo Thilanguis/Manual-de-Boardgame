@@ -107,7 +107,7 @@ try {
   await owner.locator('#guide-close').click();
   if (!(await owner.locator('#detail-dialog').evaluate((d) => d.open))) await owner.locator('.card-main').filter({ hasText: 'Ilha dos Faroleiros' }).click();
   await openGameManagement(owner, 'manage-documents-section');
-  assert.equal(await owner.locator('#manage-documents > label').isVisible(), true);
+  assert.equal(await owner.getByRole('button', { name: 'Adicionar PDFs', exact: true }).isVisible(), true);
   assert.equal(await owner.locator('#delete-game').isVisible(), true);
   assert.equal(await owner.locator('#game-management-dialog details details').count(), 0);
   report.metrics.push({ stage: 'one game', ...(await metrics(owner)) });

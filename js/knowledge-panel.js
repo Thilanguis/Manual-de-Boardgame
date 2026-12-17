@@ -45,7 +45,9 @@ export function createKnowledgePanel({ root, repository, onNotice, openManual })
           }
         },
         onError(error) {
-          if (active && token === sequence) onNotice(error.message);
+          if (!active || token !== sequence) return;
+          if (!root.querySelector('.knowledge-summary')) root.replaceChildren(el('p', 'Não foi possível abrir o guia de regras.'), button('Tentar novamente', load));
+          onNotice(error.message);
         },
       });
     }
@@ -56,18 +58,28 @@ export function createKnowledgePanel({ root, repository, onNotice, openManual })
     root.replaceChildren();
     if (!game || !repository.session.canEdit || !repository.session.canRead) return;
     const summary = knowledgeSummary(record, game);
-    const label = el('p', record?.message || (summary.sections.length ? 'Conhecimento disponível.' : 'Aguardando a análise dos manuais.'));
+    const count = summary.sections.length;
+    const status = {
+      running: 'Analisando os manuais…',
+      waiting_index: 'Os PDFs ainda estão sendo preparados.',
+      not_started: 'Nenhum assunto salvo para estes PDFs.',
+      ready: count ? '' : 'A análise não encontrou assuntos disponíveis para estes PDFs.',
+    };
+    const label = el('p', status[record?.status] ?? (record?.message || (count ? '' : 'Nenhum assunto salvo para estes PDFs.')));
     label.className = 'knowledge-status';
     label.setAttribute('role', 'status');
-    root.append(label);
-    if (summary.sections.length) {
-      const info = el('p', `${summary.sections.length} assuntos identificados · ${summary.documents.length} ${summary.documents.length === 1 ? 'documento analisado' : 'documentos analisados'}`);
-      if (summary.analyzedAt) info.append(document.createTextNode(` · ${new Date(summary.analyzedAt).toLocaleString('pt-BR')}`));
+    if (label.textContent) root.append(label);
+    if (count) {
+      const info = el('p', count === 1 ? '1 assunto salvo' : `${count} assuntos salvos`);
+      info.className = 'knowledge-summary';
+      if (summary.analyzedAt) info.append(el('span', ` · Análise de ${new Date(summary.analyzedAt).toLocaleDateString('pt-BR')}`));
       root.append(info);
     }
-    if (!['pending_configuration', 'pending_authorization'].includes(record?.status)) {
-      const update = button('Atualizar conhecimento com IA', async () => {
-        if (!confirm('Analisar novamente os manuais? Isso utiliza a cota de IA. Suas correções serão preservadas.')) return;
+    const analysis = el('div');
+    analysis.className = 'management-analysis';
+    if (repository.generateKnowledge && !['pending_configuration', 'pending_authorization'].includes(record?.status)) {
+      const update = button('Analisar PDFs com IA', async () => {
+        if (!confirm('Analisar os manuais para gerar ou atualizar o guia de regras? Isso utiliza a cota de IA. Suas correções salvas serão preservadas.')) return;
         if (dirty && !confirm('Descartar alterações ainda não salvas?')) return;
         const token = sequence,
           target = game;
@@ -88,7 +100,8 @@ export function createKnowledgePanel({ root, repository, onNotice, openManual })
       });
       const cooldown = record?.status === 'quota' && record.retryAt > Date.now();
       update.disabled = record?.status === 'running' || cooldown;
-      root.append(update);
+      analysis.append(el('p', count ? 'Mudou algum PDF? Uma nova análise atualiza o guia e mantém suas correções salvas.' : 'Gere explicações para a consulta de regras a partir dos manuais.'), update);
+      root.append(analysis);
       if (cooldown) {
         root.append(el('p', `Nova tentativa disponível em ${new Date(record.retryAt).toLocaleString('pt-BR')}.`));
         clearTimeout(timer);
@@ -100,17 +113,18 @@ export function createKnowledgePanel({ root, repository, onNotice, openManual })
         );
       }
     }
-    if (summary.limitations.length) {
+    if (summary.limitations.length || summary.documents.length) {
       const limitations = el('details');
-      limitations.append(el('summary', 'Limitações da análise'));
+      limitations.append(el('summary', summary.limitations.length ? 'Fontes e limitações da análise' : 'PDFs analisados'));
+      for (const doc of summary.documents) limitations.append(el('p', doc.name));
       for (const text of summary.limitations) limitations.append(el('p', text));
-      root.append(limitations);
+      root.insertBefore(limitations, analysis.parentNode ? analysis : null);
     }
-    if (!record?.knowledge) return;
+    if (!count) return;
     const knowledge = { ...record.knowledge, fields: verifiedKnowledgeFields(record.knowledge, game) };
     const details = el('details');
     details.className = 'knowledge-details';
-    details.append(el('summary', 'Ver assuntos e corrigir informações'), el('p', 'Explicações por IA, com referências ao manual. Não são uma reprodução oficial das regras.'));
+    details.append(el('summary', 'Revisar assuntos salvos'), el('p', 'Confira cada explicação da IA com a fonte antes de salvar uma correção.'));
     for (const section of summary.sections) {
       const row = el('details');
       row.className = 'knowledge-section';
@@ -151,7 +165,7 @@ export function createKnowledgePanel({ root, repository, onNotice, openManual })
       }
       details.append(row);
     }
-    root.append(details);
+    root.querySelector('.knowledge-summary').after(details);
   }
   return {
     async refresh() {
@@ -176,7 +190,7 @@ export function createKnowledgePanel({ root, repository, onNotice, openManual })
       game = next;
       ++sequence;
       clearTimeout(timer);
-      if (!dirty) root.replaceChildren(el('p', 'Carregando conhecimento…'));
+      if (!dirty) root.replaceChildren(el('p', 'Carregando guia de regras…'));
       const token = sequence;
       void load().catch((error) => {
         if (token === sequence) root.replaceChildren(el('p', error.message));

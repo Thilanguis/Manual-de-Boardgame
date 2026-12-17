@@ -103,7 +103,19 @@ try {
       assert(result.visible <= 3, 'poucos resultados iniciais');
       if (item.pages) assert.equal(result.page, item.pages[i], JSON.stringify({ query, result }));
       assert(result.page >= 1 && result.page <= index.pageCount);
-      if (!item.language) assert(result.preview.length > 20 && result.preview.length <= 960);
+      const extracted = page.locator('.rule-result').first().getByText('Ver texto extraído', { exact: true });
+      if (await extracted.count()) {
+        assert(
+          await page
+            .locator('.rule-result')
+            .first()
+            .getByRole('button', { name: /Ver no manual/ })
+            .isVisible(),
+        );
+        await extracted.click();
+        result.preview = await page.locator('.rule-result .rule-full').first().innerText();
+        assert(result.preview.length > 20);
+      } else if (!item.language) assert(result.preview.length > 20 && result.preview.length <= 960);
       if (query === 'Componentes') {
         assert.match(result.title, /componentes/i);
         assert.doesNotMatch(result.title, /objetivo|visão geral/i);
@@ -204,7 +216,9 @@ try {
       });
       await page.locator('#guide-search').fill('Componentes');
       await page.waitForFunction(() => document.querySelector('#guide-content').dataset.query === 'Componentes' && document.querySelector('.rule-result small')?.textContent === 'Explicação corrigida');
-      assert.equal(await page.locator('.rule-result').count(), 2, 'explicação corrigida e outro assunto relacionado, sem repetir o PDF');
+      assert.equal(await page.locator('.rule-result:visible').count(), 1);
+      await page.locator('.rules-more > summary').first().click();
+      await page.waitForFunction(() => document.querySelectorAll('.rule-result').length === 2);
       for (const width of [1440, 768, 390]) {
         await page.setViewportSize({ width, height: 1000 });
         assert(await page.evaluate(() => document.querySelector('#guide-dialog').getBoundingClientRect().width <= innerWidth));

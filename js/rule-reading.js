@@ -2,6 +2,21 @@ import { passageHeading, readingPunctuation } from './rule-passages.js';
 import { textQuality } from './text-quality.js';
 import { normalizeText } from './model.js';
 
+// Em listas ilustradas, só transcreve linhas inteiras com quantidades
+// explicitamente ligadas aos nomes. Não reconstrói rótulos entre colunas.
+export function explicitInventory(text) {
+  const items = [];
+  for (const row of String(text || '').split(/\r?\n/)) {
+    const cells = row.trim().split(/\s+(?=\d+\s*×)/u);
+    if (!cells.every((cell) => /^\d{1,4}\s*×\s*\p{L}[\p{L}\p{M} ’'-]{0,38}$/u.test(cell) && !/\b(?:de|do|da|dos|das|e)$/iu.test(cell))) continue;
+    for (const cell of cells) {
+      const [quantity, name] = cell.split(/\s*×\s*/u);
+      items.push({ quantity, name });
+    }
+  }
+  return items.length >= 2 && items.length <= 12 && new Set(items.map((item) => normalizeText(item.name))).size === items.length ? items : [];
+}
+
 // Projeção descartável de leitura: nunca substitui texto, citações ou índice.
 export function readingBlocks(value, { headings = [] } = {}) {
   const source = String(value || '');
