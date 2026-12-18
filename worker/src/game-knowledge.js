@@ -21,8 +21,14 @@ export const KNOWLEDGE_MODEL = 'gemini-3.5-flash-lite';
 export const TOPICS = ['visao-geral', 'objetivo', 'mecanicas', 'componentes', 'preparacao', 'turnos', 'acoes', 'pontuacao', 'vitoria', 'conceitos', 'estrategias', 'perguntas'];
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 const digest = async (value) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), (b) => b.toString(16).padStart(2, '0')).join('');
+// Desempata apenas documentos sem posição explícita. O Firestore REST não
+// garante a ordem das chaves do mapa entre a coleta e a confirmação da análise.
+function stableManualOrder(game) {
+  if (!game?.documents) return game;
+  return { ...game, documents: Object.fromEntries(Object.entries(game.documents).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) };
+}
 export async function knowledgeKey(game, manual = false) {
-  if (manual) return digest(JSON.stringify(['manual-v1', game.id, normalizeText(game.title), game.edition || '', gameDocuments(game).map((d) => [d.id, d.manual.sha256])]));
+  if (manual) return digest(JSON.stringify(['manual-v1', game.id, normalizeText(game.title), game.edition || '', gameDocuments(stableManualOrder(game)).map((d) => [d.id, d.manual.sha256])]));
   // Edição desconhecida: o hash distingue contextos; nunca é enviado ao Gemini.
   return digest(JSON.stringify([game.id, normalizeText(game.title), normalizeText(game.edition || ''), game.edition ? '' : game.manual?.sha256 || '', game.gameType || '']));
 }
@@ -638,7 +644,7 @@ export function matchesManualSet(expected, game) {
 }
 
 export async function knowledgeEndpoint(request, env, identity, gameId, input, ctx) {
-  const game = await getDocument(env, `games/${gameId}`, identity.token);
+  const game = stableManualOrder(await getDocument(env, `games/${gameId}`, identity.token));
   if (!game || game.deleting) throw new ApiError(404, 'Este jogo não está disponível.');
   const access = permissions(identity.profile, identity.uid, env.OWNER_UID);
   // getDocument usa o JWT do solicitante: as regras Firestore validam este jogo.

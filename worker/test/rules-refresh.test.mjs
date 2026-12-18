@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchesManualSet, refreshRules, preserveKnowledgeCorrections } from '../src/game-knowledge.js';
+import { knowledgeKey, matchesManualSet, refreshRules, preserveKnowledgeCorrections } from '../src/game-knowledge.js';
 
 test('atualizar guia mantém perfil, fontes públicas, decisões e assuntos ainda comprovados', () => {
   const source = { id: 'manual-1', sourceHash: 'abc', documentId: 'main', pages: [{ page: 2, text: 'Em caso de empate, divida a vitória.' }] };
@@ -23,13 +23,15 @@ test('atualizar guia mantém perfil, fontes públicas, decisões e assuntos aind
   assert.throws(() => refreshRules(old, { ...next, sources: [{ ...source, sourceHash: 'outro' }] }), /fontes mudaram/);
 });
 
-test('ordem dos complementos no mapa não altera a identidade e arquivos divergentes continuam bloqueados', () => {
+test('ordem dos complementos no mapa não altera a identidade e arquivos divergentes continuam bloqueados', async () => {
   const game = { documents: Object.fromEntries(['main', 'guia', 'cartas'].map((id) => [id, { id, manual: { sha256: id + '-hash' } }])) };
   const pairs = [
     ['main', 'main-hash'],
     ['cartas', 'cartas-hash'],
     ['guia', 'guia-hash'],
   ];
+  const reversed = { ...game, documents: Object.fromEntries(Object.entries(game.documents).reverse()) };
+  assert.equal(await knowledgeKey(game, true), await knowledgeKey(reversed, true));
   assert.equal(matchesManualSet(pairs, game), true);
   assert.equal(matchesManualSet([...pairs.slice(0, 2), pairs[1]], game), false);
   assert.equal(matchesManualSet([...pairs.slice(0, 2), ['guia', 'outro']], game), false);
