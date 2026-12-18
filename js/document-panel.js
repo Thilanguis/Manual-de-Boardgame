@@ -9,6 +9,7 @@ const el = (tag, text) => {
   return node;
 };
 function searchNotice(job, blocked) {
+  if (['attention', 'quota', 'waiting_index'].includes(job.knowledgeStatus)) return ' · Confira o guia na aba Regras';
   if (job.state === 'partial') return ' · Busca parcial';
   if (job.state === 'ready') return '';
   if (blocked || job.state === 'paused') return ' · Preparo pausado';
@@ -74,9 +75,9 @@ export function createDocumentPanel({ root, readRoot, repository, queue, openMan
       if (token === sequence) render();
     }
   }
-  async function saved(next) {
+  async function saved(next, uploaded = false) {
     game = next;
-    await queue.update([...(repository.games || []).filter((g) => g.id !== next.id), next]);
+    await queue.update([...(repository.games || []).filter((g) => g.id !== next.id), next], { newManuals: uploaded ? [next] : [] });
     onSaved(next);
     if (repository.fileWarning) {
       onNotice(repository.fileWarning);
@@ -93,11 +94,11 @@ export function createDocumentPanel({ root, readRoot, repository, queue, openMan
         if (gameDocuments(latest).some((doc) => doc.manual.sha256 === info.manual.sha256)) throw new Error('Este PDF já está vinculado ao jogo.');
         const doc = { id: crypto.randomUUID(), name: file.name.replace(/\.pdf$/i, '').slice(0, 160), documentType: types[i] || 'complemento', language: info.language, edition: info.edition || '', manual: info.manual };
         latest = await repository.saveDocument(latest, doc, file);
-        await saved(latest);
       } catch (error) {
         failures.push(`${file.name}: ${error.message}`);
       }
     }
+    if (latest !== target) await saved(latest, true);
     if (failures.length) onNotice(`Jogo preservado. Não foi possível adicionar: ${failures.join(' · ')}`);
     return { game: latest, failures };
   }
@@ -106,7 +107,7 @@ export function createDocumentPanel({ root, readRoot, repository, queue, openMan
     const result = await repository.finishPendingDocumentLinks(game);
     ++pendingLoad;
     pendingLinks = await repository.pendingDocumentLinks(result.game);
-    await saved(result.game);
+    await saved(result.game, gameDocuments(result.game).length > gameDocuments(game).length);
     if (result.failures.length) onNotice(result.failures.join(' · '));
   }
   function render() {
@@ -268,7 +269,7 @@ export function createDocumentPanel({ root, readRoot, repository, queue, openMan
             const file = replace.files[0];
             if (!file || !confirm('Substituir este PDF? As referências desta versão precisarão de revisão.')) return;
             const info = await inspectPdf(file, { maxBytes: MAX_PDF_BYTES, signal: controller.signal });
-            await saved(await repository.saveDocument(game, { ...doc, expectedSourceHash: doc.manual.sha256, manual: info.manual, language: info.language }, file));
+            await saved(await repository.saveDocument(game, { ...doc, expectedSourceHash: doc.manual.sha256, manual: info.manual, language: info.language }, file), true);
           });
         replace.hidden = true;
         const replaceButton = el('button', 'Substituir PDF');

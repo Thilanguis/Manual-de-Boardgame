@@ -449,6 +449,7 @@ export async function handleRequest(request, env, ctx) {
         documentRemovalProtocol: 2,
         maxPdfBytes: Math.min(MAX_PDF_BYTES, Number(env.MAX_PDF_BYTES || MAX_PDF_BYTES)),
         knowledgeProtocol: 1,
+        rulesGuideProtocol: 2,
         manualKnowledgeProtocol: env.KNOWLEDGE_FROM_MANUAL === 'true' ? 1 : 0,
         profileMetadataProtocol: 2,
         profileEvidenceProtocol: 3,

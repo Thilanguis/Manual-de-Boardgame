@@ -153,6 +153,20 @@ export function preserveKnowledgeCorrections(next, previous, documents) {
   return { ...next, sections: [...sections, ...next.sections.filter((section) => !sections.some((saved) => sameReference(saved, section)))], sources };
 }
 
+// A atualização do guia não substitui a ficha, a pesquisa pública nem as decisões do administrador.
+export function refreshRules(previous, next) {
+  if (!previous) return next;
+  const sources = [...next.sources];
+  for (const old of previous.sources) {
+    const current = sources.find((s) => s.id === old.id);
+    if (!current) sources.push(old);
+    else if (current.sourceHash !== old.sourceHash || current.documentId !== old.documentId) throw new ApiError(409, 'As fontes mudaram durante a atualização das regras.');
+  }
+  const topics = new Set(next.sections.map((s) => s.topic));
+  const retained = previous.sections.filter((s) => s.review === 'unreviewed' && !topics.has(s.topic) && s.quote && next.sources.find((source) => source.id === s.sourceId)?.pages?.some((page) => page.page === s.page && page.text.includes(s.quote)));
+  return { ...previous, sources, sections: [...next.sections, ...retained], rulesGuideVersion: next.rulesGuideVersion, analyzedAt: next.analyzedAt, unconfirmed: next.unconfirmed };
+}
+
 // Binding interno: clientes não conseguem escrever estados, leases ou cotas.
 // A migração SQLite é compatível com Workers Free; não há endpoint público direto.
 export class KnowledgeStore {
@@ -240,6 +254,7 @@ export class KnowledgeStore {
         if (input.knowledge) {
           const latestKey = input.gameId ? await tx.get(`latest:${input.gameId}`) : null;
           const prior = latestKey && latestKey !== key ? await tx.get(latestKey) : null;
+          if (input.rulesOnly) knowledge = refreshRules(old.knowledge, knowledge);
           knowledge = preserveKnowledgeCorrections(knowledge, old.knowledge || prior?.knowledge, old.knowledge ? null : input.documents || []);
         }
         const record = {
@@ -461,7 +476,7 @@ const outputSchema = {
   },
   required: ['language', 'sections', 'unconfirmed'],
 };
-export async function synthesizePublicKnowledge(game, sources, env, fetcher = fetch, { completeProfile = false } = {}) {
+export async function synthesizePublicKnowledge(game, sources, env, fetcher = fetch, { completeProfile = false, rulesOnly = false } = {}) {
   if (!sources.length) throw new ApiError(422, 'Não foram encontradas fontes públicas suficientes para este jogo.');
   checkKnowledgeSources(sources);
   if ((env.GEMINI_MODEL || KNOWLEDGE_MODEL) !== KNOWLEDGE_MODEL) throw new ApiError(503, 'O modelo gratuito precisa ser conferido pelo proprietário.');
@@ -485,7 +500,7 @@ export async function synthesizePublicKnowledge(game, sources, env, fetcher = fe
       required: ['value', 'language', 'sourceId', 'page', 'evidenceId', 'excerpt'],
     },
   };
-  schema = { ...schema, required: [...schema.required, 'metadata'], properties: { ...schema.properties, metadata: profileSchema(fromManual, mixed), ...(fromManual ? { identityHints: hintsSchema } : {}) } };
+  if (!rulesOnly) schema = { ...schema, required: [...schema.required, 'metadata'], properties: { ...schema.properties, metadata: profileSchema(fromManual, mixed), ...(fromManual ? { identityHints: hintsSchema } : {}) } };
   if (completeProfile) schema = { ...schema, required: [...schema.required, 'modelProfile'], properties: { ...schema.properties, modelProfile: modelProfileSchema() } };
   // O envio do texto dos manuais foi autorizado pelo proprietário; nunca envia credenciais.
   const body = {
@@ -499,48 +514,52 @@ export async function synthesizePublicKnowledge(game, sources, env, fetcher = fe
     contents: [{ role: 'user', parts: [{ text: JSON.stringify({ game: { title: game.title, edition: game.edition || '' }, sources: synthesisSources(sources) }) }] }],
     generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.1, maxOutputTokens: KNOWLEDGE_OUTPUT_TOKENS, thinkingConfig: { thinkingLevel: 'minimal' } },
   };
-  body.systemInstruction.parts.push({
-    text:
-      PROFILE_INSTRUCTION +
-      ' ' + GAME_TYPE_INSTRUCTION +
-      (mixed
-        ? ' Somente para metadata, use também as fontes públicas profileOnly fornecidas para completar o que falta no manual. Para essas fontes cite sourceId, quote literal de até 240 caracteres e excerpt: copie somente o fato ou a passagem que sustenta o campo. Números devem corresponder exatamente aos fatos ou ao texto, sem estimativas. Classifique tipo, categorias e mecânicas a partir das ações descritas. Uma fonte geral sem edição pode sugerir dados da obra, sem confirmar uma edição. As fontes públicas complementares NÃO podem fornecer seções de regras: essas continuam exclusivamente vinculadas aos manuais com page e evidenceId.'
-        : '') +
-      ' Em excerpt, copie um trecho literal curto que sustente apenas o campo correspondente, dentro da evidência indicada. Em identityHints, inclua somente nomes alternativos escritos literalmente no manual, com idioma e referência; não traduza nomes nem declare equivalências. Essas pistas serão verificadas em fontes independentes.',
-  });
+  if (!rulesOnly)
+    body.systemInstruction.parts.push({
+      text:
+        PROFILE_INSTRUCTION +
+        ' ' +
+        GAME_TYPE_INSTRUCTION +
+        (mixed
+          ? ' Somente para metadata, use também as fontes públicas profileOnly fornecidas para completar o que falta no manual. Para essas fontes cite sourceId, quote literal de até 240 caracteres e excerpt: copie somente o fato ou a passagem que sustenta o campo. Números devem corresponder exatamente aos fatos ou ao texto, sem estimativas. Classifique tipo, categorias e mecânicas a partir das ações descritas. Uma fonte geral sem edição pode sugerir dados da obra, sem confirmar uma edição. As fontes públicas complementares NÃO podem fornecer seções de regras: essas continuam exclusivamente vinculadas aos manuais com page e evidenceId.'
+          : '') +
+        ' Em excerpt, copie um trecho literal curto que sustente apenas o campo correspondente, dentro da evidência indicada. Em identityHints, inclua somente nomes alternativos escritos literalmente no manual, com idioma e referência; não traduza nomes nem declare equivalências. Essas pistas serão verificadas em fontes independentes.',
+    });
   if (fromManual)
     body.systemInstruction.parts[0].text +=
-      ' No guia de regras, use títulos que ajudem durante a partida. Explique quem age, quando, custo, efeito e exceções conforme a passagem citada. Para componentes, detalhe quantidades e distribuição por jogador quando inequívocas e explique o uso com base na fonte. Separe assuntos em seções com evidências próprias quando necessário. Se uma tabela misturar colunas, indique a dúvida em unconfirmed, sem adivinhar os números. Evite sinopses e chamadas promocionais no lugar de regras.';
+      ' No guia de regras, use títulos que ajudem durante a partida. Explique quem age, quando, custo, efeito e exceções conforme a passagem citada. Para componentes, detalhe quantidades e distribuição por jogador quando inequívocas e explique o uso com base na fonte. Separe assuntos em seções com evidências próprias quando necessário. Se uma tabela misturar colunas, indique a dúvida em unconfirmed, sem adivinhar os números. Evite sinopses e chamadas promocionais no lugar de regras. Separe gatilhos de fim, última rodada, cálculo dos pontos e critérios de desempate. Cubra também os documentos complementares com suas próprias referências quando trouxerem regras relevantes.';
   if (completeProfile)
     body.systemInstruction.parts.push({
       text: 'EXCEÇÃO SOMENTE PARA modelProfile: além da extração metadata com referências, complemente as lacunas da ficha usando seu próprio conhecimento do jogo identificado pelo título corrigido e edição informados. A proibição de usar conhecimento próprio continua integral para sections, identityHints e metadata com fontes; NÃO se aplica a modelProfile.fields. Copie o título e a edição solicitados em requestedTitle/requestedEdition. recognized=true somente se reconhecer esse jogo; se não reconhecer com segurança, recognized=false e campos null. Em fields, examine descrição/resumo em PT-BR, mínimo/máximo de jogadores, duração mínima/máxima em minutos, idade, categorias/temas, mecânicas resumidas e tipo de interação. Complete pelo seu conhecimento apenas o que as fontes fornecidas não informam. Uma duração fixa deve ser repetida no mínimo e máximo, ou indicada em durationMinutes. Não invente números para evitar null; use null quando não souber. Não forneça URLs, páginas, citações ou evidências para modelProfile: o Acervo identificará esses dados como conhecimento do modelo sem fonte externa verificada. Não misture Sushi Go com Sushi Go Party, jogo base com expansão ou outras edições. Não deduza idioma ou edição do PDF. O resumo da ficha pode usar esse complemento; as regras de Consultar regras permanecem sustentadas exclusivamente pelas fontes verificáveis.',
     });
-  body.contents[0].parts.push({
-    text: JSON.stringify({
-      metadataContext: sources.map((s) => ({ sourceId: s.id, documentType: s.documentType || 'principal', edition: s.edition || '', eligible: s.profileEligible !== false })),
-      instruction: 'Somente para a ficha: priorize o manual principal. Não use documentos marcados eligible=false para metadados do jogo base. As seções de regras continuam seguindo suas instruções existentes.',
-    }),
-  });
-  body.contents[0].parts.push({
-    text: JSON.stringify({
-      profileTask: {
-        summary:
-          'Escreva description em 1 a 3 frases, até 2000 caracteres, em português brasileiro: proposta, interação e objetivo do jogo, sustentados pelo manual ou pelas fontes públicas fornecidas. Rótulos como "jogo de cartas" não são resumo. Uma seção de visão geral das regras não substitui o resumo curto da ficha. Quando as fontes não permitirem o resumo e modelProfile estiver no schema, forneça description ali pelo conhecimento do jogo, se o reconhecer. Esta é a apresentação da ficha; as seções de regras têm seu contrato independente.',
-        data: 'Examine cada campo de metadata. Use primeiro os fatos estruturados abaixo para números; consulte as passagens para resumo, tipo, categorias e mecânicas. Não devolva apenas title/description. Informação sem evidência fica null em metadata; quando modelProfile estiver no schema, complete ali as lacunas pelo seu conhecimento. Nunca invente uma edição.',
-        references:
-          'Nos fatos públicos, copie sourceId e a quote literal do cartão do campo. Para o manual, copie page/evidenceId existentes e excerpt literal contido naquele passage. Não traduza excerpt nem identificadores; somente value pode ser sintetizado em PT-BR.',
-      },
-      verifiedFactCards: sources
-        .filter((s) => s.profileOnly)
-        .flatMap((s) =>
-          Object.entries(s.facts || {})
-            .filter(([key]) => key in profileDefinitions)
-            .map(([field, value]) => ({ field, value, sourceId: s.id, quote: JSON.stringify({ [field]: value }).slice(1, -1), eligible: s.profileSpecificEligible !== false })),
-        ),
-    }),
-  });
+  if (!rulesOnly)
+    body.contents[0].parts.push({
+      text: JSON.stringify({
+        metadataContext: sources.map((s) => ({ sourceId: s.id, documentType: s.documentType || 'principal', edition: s.edition || '', eligible: s.profileEligible !== false })),
+        instruction: 'Somente para a ficha: priorize o manual principal. Não use documentos marcados eligible=false para metadados do jogo base. As seções de regras continuam seguindo suas instruções existentes.',
+      }),
+    });
+  if (!rulesOnly)
+    body.contents[0].parts.push({
+      text: JSON.stringify({
+        profileTask: {
+          summary:
+            'Escreva description em 1 a 3 frases, até 2000 caracteres, em português brasileiro: proposta, interação e objetivo do jogo, sustentados pelo manual ou pelas fontes públicas fornecidas. Rótulos como "jogo de cartas" não são resumo. Uma seção de visão geral das regras não substitui o resumo curto da ficha. Quando as fontes não permitirem o resumo e modelProfile estiver no schema, forneça description ali pelo conhecimento do jogo, se o reconhecer. Esta é a apresentação da ficha; as seções de regras têm seu contrato independente.',
+          data: 'Examine cada campo de metadata. Use primeiro os fatos estruturados abaixo para números; consulte as passagens para resumo, tipo, categorias e mecânicas. Não devolva apenas title/description. Informação sem evidência fica null em metadata; quando modelProfile estiver no schema, complete ali as lacunas pelo seu conhecimento. Nunca invente uma edição.',
+          references:
+            'Nos fatos públicos, copie sourceId e a quote literal do cartão do campo. Para o manual, copie page/evidenceId existentes e excerpt literal contido naquele passage. Não traduza excerpt nem identificadores; somente value pode ser sintetizado em PT-BR.',
+        },
+        verifiedFactCards: sources
+          .filter((s) => s.profileOnly)
+          .flatMap((s) =>
+            Object.entries(s.facts || {})
+              .filter(([key]) => key in profileDefinitions)
+              .map(([field, value]) => ({ field, value, sourceId: s.id, quote: JSON.stringify({ [field]: value }).slice(1, -1), eligible: s.profileSpecificEligible !== false })),
+          ),
+      }),
+    });
   let response;
-  const generationTimeout = completeProfile ? PROFILE_GENERATION_TIMEOUT_MS : 18000;
+  const generationTimeout = completeProfile || rulesOnly ? PROFILE_GENERATION_TIMEOUT_MS : 18000;
   try {
     response = await fetcher(`https://generativelanguage.googleapis.com/v1beta/models/${KNOWLEDGE_MODEL}:generateContent`, {
       method: 'POST',
@@ -585,6 +604,7 @@ export async function synthesizePublicKnowledge(game, sources, env, fetcher = fe
   });
   return {
     ...clean,
+    ...(fromManual && clean.sections.length ? { rulesGuideVersion: 2 } : {}),
     generation,
     profile,
     identityHints,
@@ -614,6 +634,8 @@ export async function knowledgeEndpoint(request, env, identity, gameId, input, c
   // getDocument usa o JWT do solicitante: as regras Firestore validam este jogo.
   const write = request.method === 'POST';
   if (write && !(access.edit || (access.add && game.createdBy === identity.uid && !input.force && !input.sections))) throw new ApiError(403, 'Sua conta não pode gerar ou revisar conhecimento.');
+  const rulesOnly = write && input.rulesOnly === true;
+  if (rulesOnly && (input.includePublic || !input.expectedIdentity || env.KNOWLEDGE_FROM_MANUAL !== 'true')) throw new ApiError(400, 'A atualização das regras requer os manuais identificados do jogo.');
   if (write && input.expectedIdentity) {
     const expected = input.expectedIdentity;
     if (
@@ -670,7 +692,7 @@ export async function knowledgeEndpoint(request, env, identity, gameId, input, c
     if (manual.missing.length) return outward(await store('/pending', { status: 'waiting_index', message: 'Aguardando a preparação dos manuais para gerar o conhecimento.' }));
     if (!input.force) {
       const reused = await reusableDraftKnowledge(game, manual.sources, env);
-      if (reused) return outward(await store('/adopt', { knowledge: reused }));
+      if (reused && (!(rulesOnly || input.reuseOnly) || (reused.rulesGuideVersion >= 2 && reused.sections.length))) return outward(await store('/adopt', { knowledge: reused }));
     }
   }
   if (input.reuseOnly) return json({ status: 'not_started', message: 'Use Completar informações para analisar os manuais.', knowledge: null });
@@ -690,21 +712,22 @@ export async function knowledgeEndpoint(request, env, identity, gameId, input, c
     }
   }
   const task = (async () => {
-    const deadline = AbortSignal.timeout(input.includePublic === true ? PROFILE_TASK_TIMEOUT_MS : 26000);
+    const deadline = AbortSignal.timeout(input.includePublic === true || rulesOnly ? PROFILE_TASK_TIMEOUT_MS : 26000);
     let diagnostics = [];
     const limitedFetch = (url, options = {}) => fetch(url, { ...options, signal: options.signal ? AbortSignal.any([deadline, options.signal]) : deadline });
     try {
       const collected = preparedProfile || manual || (await collectPublicKnowledge(game, env, identity, limitedFetch)),
         sources = collected.sources;
       diagnostics = collected.diagnostics;
-      const knowledge = await synthesizePublicKnowledge(game, sources, env, limitedFetch, { completeProfile: input.includePublic === true });
+      const knowledge = await synthesizePublicKnowledge(game, sources, env, limitedFetch, { completeProfile: input.includePublic === true, rulesOnly });
+      if (rulesOnly && !knowledge.sections.length) throw new ApiError(502, 'Nenhuma regra confirmada. O guia anterior foi mantido.');
       if (input.includePublic === true && manual) knowledge.profileAnalysis.publicEvidenceProtocol = 3;
       if (collected.discovery) knowledge.profileAnalysis.discovery = collected.discovery;
       // Revalida conta e versão antes de aceitar o resultado, inclusive após bloqueio.
       await requirePermission(env, identity, access.edit ? 'edit' : 'add', limitedFetch);
       const latest = await getDocument(env, `games/${gameId}`, identity.token, limitedFetch);
       if (!latest || latest.deleting || (await knowledgeKey(latest, env.KNOWLEDGE_FROM_MANUAL === 'true')) !== key) throw new ApiError(409, 'O jogo mudou durante a geração.');
-      await store('/finish', { lease: record.lease, status: 'ready', knowledge: { ...knowledge, diagnostics }, diagnostics });
+      await store('/finish', { lease: record.lease, rulesOnly, status: 'ready', knowledge: { ...knowledge, diagnostics }, diagnostics });
     } catch (error) {
       await store('/finish', {
         lease: record.lease,
@@ -720,7 +743,7 @@ export async function knowledgeEndpoint(request, env, identity, gameId, input, c
   if (ctx?.waitUntil) ctx.waitUntil(task);
   // Não retornar 202 antes de uma ficha potencialmente longa: waitUntil só
   // oferece 30 s após a resposta. A conexão explícita mantém o trabalho ativo.
-  if (input.includePublic === true) {
+  if (input.includePublic === true || rulesOnly) {
     await task;
     return json(visible(await (await store(`/?key=${key}`)).json()));
   }

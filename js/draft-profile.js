@@ -209,7 +209,7 @@ export function createDraftProfile({ getRepository, getCurrent, getDocuments, on
         if (repo.session.user?.uid !== uid || !repo.session.canWrite) return;
         const linked = await repo.generateKnowledge(game, { reuseOnly: true });
         if (linked?.status !== 'ready') return { warning: 'Jogo salvo. O conhecimento preparado ainda está sendo vinculado aos manuais.' };
-        return { knowledgeReady: true };
+        return { knowledgeReady: linked.knowledge?.rulesGuideVersion >= 2 && linked.knowledge.sections?.length > 0 };
       } catch {
         return { warning: 'Jogo salvo. A preparação continuará quando a conexão estiver disponível.' };
       }

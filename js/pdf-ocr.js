@@ -1,9 +1,56 @@
-import { loadPdf } from './pdf.js';
+import { loadPdf, pdfLibrary } from './pdf.js';
 import { extractMetadata } from './recognition.js';
 import { readablePage } from './text-quality.js';
 import { metadataOcrLines } from './ocr-metadata.js';
 
 export const COVER_OCR_VERSION = 1;
+// Folhas digitalizadas com várias cartas independentes. Aceita somente imagens
+// alinhadas, sem rotação, de tamanho semelhante e sem sobreposição.
+export async function cardRegions(page, viewport) {
+  const { OPS, Util } = await pdfLibrary();
+  const { fnArray, argsArray } = await page.getOperatorList();
+  const boxes = [],
+    stack = [];
+  let matrix = viewport.transform;
+  for (let i = 0; i < fnArray.length; i++) {
+    const op = fnArray[i];
+    if (op === OPS.save) stack.push(matrix);
+    if (op === OPS.restore) matrix = stack.pop() || viewport.transform;
+    if (op === OPS.transform) matrix = Util.transform(matrix, argsArray[i]);
+    if (op !== OPS.paintImageXObject) continue;
+    const [w, b, c, h, x, bottom] = matrix;
+    const y = bottom + h;
+    if (b || c || w < viewport.width * 0.18 || w > viewport.width * 0.55 || -h < w * 1.2 || -h > w * 2.4 || x < 0 || y < 0 || x + w > viewport.width + 1 || bottom > viewport.height + 1) return [];
+    if (boxes.some((r) => Math.abs(r.width - w) > w * 0.04 || Math.abs(r.height + h) > -h * 0.04 || (Math.abs(r.x - x) < w - 1 && Math.abs(r.y - y) < -h - 1))) return [];
+    boxes.push({ x, y, width: w, height: -h });
+    if (boxes.length > 6) return [];
+  }
+  return boxes.length >= 2 ? boxes.sort((a, b) => (Math.abs(a.y - b.y) < 4 ? a.x - b.x : a.y - b.y)) : [];
+}
+async function readCards(worker, canvas, boxes, signal) {
+  const texts = [];
+  let confidence = 100;
+  for (const { x, y, width, height } of boxes) {
+    signal.throwIfAborted();
+    const crop = document.createElement('canvas');
+    crop.width = Math.round(width * 1.8);
+    crop.height = Math.round(height * 1.8);
+    const ctx = crop.getContext('2d');
+    ctx.drawImage(canvas, x + width * 0.065, y + height * 0.07, width * 0.87, height * 0.86, 0, 0, crop.width, crop.height);
+    const pixels = ctx.getImageData(0, 0, crop.width, crop.height);
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      const gray = Math.max(pixels.data[i], pixels.data[i + 1], pixels.data[i + 2]);
+      pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = (gray - 70) * 4;
+    }
+    ctx.putImageData(pixels, 0, 0);
+    const { data } = await worker.recognize(crop);
+    crop.width = crop.height = 0;
+    if (data.confidence < 65 || !readablePage({ text: data.text })) return null;
+    texts.push(data.text.trim());
+    confidence = Math.min(confidence, data.confidence);
+  }
+  return { text: texts.join('\n\n'), confidence };
+}
 export async function recoverCoverMetadata(worker, canvas, signal) {
   const lines = [];
   for (let i = 0; i < 8; i++) {
@@ -68,7 +115,9 @@ export async function recognizePdfImages(blob, { language = 'pt-BR', signal, onP
         try {
           renderTask = page.render({ canvasContext: canvas.getContext('2d'), viewport, background: '#fff' });
           await renderTask.promise;
-          let { data } = await worker.recognize(canvas);
+          const boxes = await cardRegions(page, viewport);
+          let data = boxes.length ? await readCards(worker, canvas, boxes, combined) : null;
+          if (!data) data = (await worker.recognize(canvas)).data;
           const needsCover = number === 1 && !(data.confidence >= 50 && readablePage({ text: data.text }));
           if (needsCover) data = (await recoverCoverMetadata(worker, canvas, combined)) || data;
           combined.throwIfAborted();

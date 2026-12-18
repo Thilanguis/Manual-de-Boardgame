@@ -1,3 +1,4 @@
+import { guideIdentity } from './rules-maintenance.js';
 import { knowledgeSummary, verifiedKnowledgeFields } from './knowledge-model.js';
 import { observeKnowledge } from './knowledge-observer.js';
 import { currentKnowledgeStatus } from './knowledge-status.js';
@@ -87,7 +88,9 @@ export function createKnowledgePanel({ root, repository, onNotice, openManual })
         edits.clear();
         dirty = false;
         try {
-          const next = await repository.generateKnowledge(target, { force: true, ...(repository.session.storageStatus?.profileMetadataProtocol >= 2 ? { includePublic: true } : {}) });
+          const health = repository.session.storageStatus;
+          const options = health?.rulesGuideProtocol >= 2 && health.manualKnowledgeProtocol >= 1 ? { rulesOnly: true, expectedIdentity: guideIdentity(target) } : health?.profileMetadataProtocol >= 2 ? { includePublic: true } : {};
+          const next = await repository.generateKnowledge(target, { force: true, ...options });
           if (token !== sequence) return;
           record = next;
         } catch (error) {

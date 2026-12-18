@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { realIndex } from './real-index-fixture.mjs';
 import { selectRuleEvidence, validateRuleAnswer } from '../worker/src/rule-assistant.js';
 import { textQuality } from '../js/text-quality.js';
+import { searchRules } from '../js/guide-model.js';
 const cases = [
   ['Manual de regras - Coffee Rush Inverno (1).pdf', 'Quais são os componentes do jogo? Liste as quantidades, para que servem e como são usados na partida.', 1],
   ['Senhor dos aneis DUEL.pdf', 'Como funciona o turno?', 3],
@@ -24,11 +25,39 @@ for (const [pdf, question, page] of cases) {
   const sources = [{ id: 'manual-1', name: pdf, sourceHash: sha256, documentId: 'main', documentType: 'principal', pages: index.pages.filter((p) => textQuality(p.text).readable) }];
   const selected = selectRuleEvidence(game, sources, { documentId: 'main', sourceHash: sha256, page, topic: 'Regras do jogo' }, question);
   if (pdf.includes('Coffee Rush')) {
+    const ask = (question) => selectRuleEvidence(game, sources, { documentId: 'main', sourceHash: sha256, page: 1, topic: 'Regras do jogo' }, question).evidence;
+    const tie = 'Como funciona o desempate?';
+    const local = searchRules(index, null, tie, { currentHash: sha256 })[0];
+    assert.equal(local.page, 6);
+    assert.equal(local.matchType, 'direct');
+    assert.match(local.text, /compartilham a vitória/);
+    assert.match(ask(tie)[0].text, /Curtida[\s\S]*Cookie[\s\S]*compartilham a vitória/);
+    const combined = ask('Como termina a partida e o que acontece se houver empate na pontuação?').slice(0, 8);
+    assert(combined.some((item) => /mesmo número de turnos/.test(item.text)));
+    assert(combined.some((item) => /compartilham a vitória/.test(item.text)));
+    const end = ask('O que acontece quando acaba o baralho de pedidos?').slice(0, 8);
+    assert(end.some((item) => item.page === 6 && /mesmo número de turnos/.test(item.text)));
+    assert(end.some((item) => item.page === 6 && /Cartas de Pedido suficientes/.test(item.text)));
     assert.match(selected.evidence[0].text, /Componentes/);
     assert(
       selected.evidence.some((item) => item.page === 2),
       'inclui a preparação além da lista ilustrada',
     );
+  }
+  if (pdf.startsWith('dead_by_daylight')) {
+    const guide = await realIndex('Dead_by_Daylight_Guia_Personagens');
+    const documents = {
+      main: { id: 'main', documentType: 'principal', manual: game.manual },
+      guide: { id: 'guide', documentType: 'complemento', manual: { sha256: guide.sourceHash, pages: guide.pageCount } },
+    };
+    const manuals = [...sources, { id: 'manual-2', documentId: 'guide', sourceHash: guide.sourceHash, pages: guide.pages.filter((p) => textQuality(p.text).readable) }];
+    const ask = (question) => selectRuleEvidence({ ...game, documents }, manuals, { documentId: 'main', sourceHash: sha256, page: 1, topic: 'Regras do jogo' }, question).evidence.slice(0, 8);
+    const birds = ask('oq acontece se a artista ou os sobreviventes interagirem com os corvos?');
+    assert(birds.some((ref) => ref.documentId === 'guide' && /Corvos Terríveis/.test(ref.text)));
+    for (const action of ['DISPARADA', 'VASCULHAR']) assert(birds.some((ref) => ref.documentId === 'main' && ref.text.includes('CORVO – ' + action)));
+    const hook = ask('Quando o killer movimenta o sobrevivente no colo até enganchar ele vai revelando tb conforme andando?');
+    assert.equal(hook[0].page, 15);
+    assert.match(hook[0].text, /não vira\s+Adereços/);
   }
   assert(selected.evidence.length <= 12);
   assert(

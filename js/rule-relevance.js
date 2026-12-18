@@ -5,8 +5,14 @@ const subjects = [
   ['turno', 'turnos', 'rodada', 'rodadas', 'turn', 'turns', 'round', 'rounds', 'tour', 'tours', 'deroulement'],
   ['movimento', 'movimentacao', 'deslocamento', 'mover', 'movimentar', 'mova', 'mova-se', 'deslocar', 'movement', 'move', 'moving', 'deplacement', 'deplacer'],
   ['ataque', 'atacar', 'ataca', 'combate', 'batalha', 'attack', 'attacking', 'combat', 'attaquer', 'attaque'],
+  ['fim', 'termina', 'terminar', 'terminara', 'acaba', 'acabar', 'encerra', 'encerrar', 'encerramento', 'final', 'end', 'ends', 'fin'],
   ['pontuacao', 'pontos', 'pontuar', 'score', 'scoring', 'decompte'],
-  ['vitoria', 'vencer', 'vence', 'ganhar', 'victory', 'winning', 'win', 'victoire', 'gagner'],
+  ['desempate', 'desempates', 'desempatar', 'desempata', 'empate', 'empates', 'empatar', 'empatarem', 'empatado', 'empatados', 'empatada', 'empatadas', 'tie', 'tied', 'tiebreaker', 'egalite'],
+  ['baralho', 'baralhos', 'deck', 'decks', 'pioche'],
+  ['gancho', 'ganchos', 'enganchar', 'enganchado', 'engancha', 'hook', 'hooks'],
+  ['assassino', 'assassina', 'killer'],
+  ['carregar', 'carregando', 'carrega', 'carregado', 'carregada', 'carry', 'carrying'],
+  ['vitoria', 'vencer', 'vence', 'ganhar', 'ganha', 'victory', 'winning', 'win', 'victoire', 'gagner'],
   ['componentes', 'componente', 'components', 'component', 'composants', 'materiel', 'conteudo'],
   ['cartas', 'carta', 'cards', 'card', 'cartes', 'carte'],
   ['custos', 'custo', 'custar', 'custa', 'pagar', 'pagamento', 'cost', 'costs', 'pay', 'cout', 'couts', 'payer'],
@@ -21,6 +27,7 @@ const stop = new Set(
 );
 function queryGroups(query) {
   const tokens = normalizeText(query)
+      .replace(/\bno colo\b/g, 'colo carregar')
       .split(' ')
       .filter((w) => w.length > 1),
     significant = tokens.filter((w) => !stop.has(w));
@@ -49,7 +56,11 @@ export function ruleMatch(query, title, text, subject = '') {
   const coverage = count / groups.length;
   const primary = groups.findIndex((g) => ['ataque', 'movimento', 'turno', 'custos', 'preparacao', 'vitoria'].includes(g[0]));
   const contents = (String(text).match(/[.…]{3,}/g) || []).length >= 2;
-  const direct = !contents && coverage >= 0.75 && (primary >= 0 ? hits[primary].title || hits[primary].topic : hits.some((h) => h.title || h.topic));
+  const tieRule = groups.some((group) => group[0] === 'desempate') && /\b(em caso de empate|se (?:o empate|houver empate)|in (?:case|the event) of a tie|en cas d egalite)\b/.test(body);
+  const depleted = /\b(acaba|acabar|acabarem|acabou|esgota|esgotar|termina|terminar|fim)\b/.test(q) && groups.some((group) => group[0] === 'baralho' || group[0] === 'cartas');
+  const endRule = (depleted || groups.some((g) => g[0] === 'fim')) && /\b(fim da partida|fim do jogo|end of the game|game end|fin de partie)\b/.test(body);
+  const shortage = depleted && /\b(nao houver|insuficientes|esgotar|not enough|runs out)\b/.test(body) && /\b(baralho|deck|cartas|cards)\b/.test(body);
+  const direct = !contents && coverage >= 0.75 && (tieRule || (primary >= 0 ? hits[primary].title || hits[primary].topic : hits.some((h) => h.title || h.topic)));
   const topicTitle = t
     .split(' ')
     .filter((w) => !['a', 'de', 'do', 'da', 'the'].includes(w))
@@ -60,6 +71,9 @@ export function ruleMatch(query, title, text, subject = '') {
   const aside = primary >= 0 && /\b(?:itens|vantagem|bonus|characteristics|caracteristicas)\b/.test(t) ? 12 : 0;
   return {
     score:
+      (shortage ? 32 : 0) +
+      (endRule ? 20 : 0) +
+      (tieRule ? 32 : 0) +
       focused +
       instruction +
       procedural -

@@ -162,6 +162,7 @@ export function createDriveStorage(config, getToken, getUid, onDriveStatus = () 
     },
     async knowledge(game, input, { signal } = {}) {
       const info = await capabilities();
+      if (input?.rulesOnly && !(info.rulesGuideProtocol >= 2)) return { status: 'pending_configuration', knowledge: null, message: 'Atualize o servidor para preparar o guia de regras.' };
       if (input?.expectedIdentity && !(info.informationIdentityProtocol >= 1)) return { status: 'pending_configuration', knowledge: null, message: 'A análise da ficha precisa da atualização do servidor. Nenhuma geração foi iniciada.' };
       if (input?.reuseOnly && !(info.knowledgeReuseProtocol >= 1)) return { status: 'not_started', knowledge: null };
       if (!(info.knowledgeProtocol >= 1)) return { status: 'pending_configuration', reason: 'server-update', message: 'O servidor conectado ainda não oferece geração de conhecimento. É necessário atualizá-lo.', knowledge: null };

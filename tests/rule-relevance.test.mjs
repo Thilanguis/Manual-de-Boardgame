@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { relevance, searchKnowledge } from '../js/rule-relevance.js';
+import { relevance, searchKnowledge, ruleMatch } from '../js/rule-relevance.js';
+test('perguntas de mesa recuperam termos equivalentes sem promover simples menções a regras de desempate', () => {
+  assert.equal(ruleMatch('Como funciona o desempate?', 'Pontuação', 'Em caso de empate, vence quem tiver mais cartas.').matchType, 'direct');
+  assert.equal(ruleMatch('Desempate', 'Exemplo', 'Dois jogadores estão empatados.').matchType, 'related');
+  assert.equal(relevance('desempate', 'Exemplo', 'Desempacote as cartas.'), 0);
+  assert.ok(relevance('killer', '', 'O Assassino se move.'));
+  assert.ok(relevance('enganchar', '', 'Use um Gancho livre.'));
+});
 test('busca local associa assuntos e perguntas sem chamar IA', () => {
   assert.ok(relevance('Como montar o jogo?', 'Preparação', 'Distribua as peças.'));
   assert.ok(relevance('Como ganhar?', 'Condições de vitória', 'Proteja a comunidade.'));

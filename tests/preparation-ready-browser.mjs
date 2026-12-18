@@ -17,11 +17,12 @@ try {
     cache.requirePrivateCache();
     await cache.unlockPrivateCache('prepared', crypto.getRandomValues(new Uint8Array(32)));
     const game = { id: 'saved', title: 'Jogo', language: 'pt-BR', manual: { sha256: 'a'.repeat(64), pages: 1, name: 'Manual.pdf' } };
+    const uploads = [];
     let generations = 0,
       reads = 0,
       analyses = 0;
     const repo = {
-      session: { canRead: true, user: { uid: 'prepared' }, storageStatus: { manualKnowledgeProtocol: 1, manualAiEnabled: true } },
+      session: { canRead: true, user: { uid: 'prepared' }, storageStatus: { manualKnowledgeProtocol: 1, rulesGuideProtocol: 2, manualAiEnabled: true } },
       canPrepare: () => true,
       latestGame: async (g) => g,
       getTechnicalIndex: async (g) => {
@@ -39,7 +40,7 @@ try {
         };
       },
       generateKnowledge: async (g, o) => {
-        if (!o.reuseOnly) throw Error('Não pode gerar');
+        if (!o.reuseOnly) uploads.push(o.rulesOnly && o.expectedIdentity.manualHash);
         generations++;
         return { status: 'ready' };
       },
@@ -76,10 +77,13 @@ try {
     await queue.update([replaced], { knowledgeReady: [game] });
     await ready(queue);
     const afterReplacement = generations;
+    await queue.update([replaced], { newManuals: [replaced] });
+    await queue.update([replaced], { newManuals: [replaced] });
+    await queue.update([replaced]);
     queue.destroy();
-    return { before, afterReload, afterRename, afterReplacement, analyses };
+    return { uploads, before, afterReload, afterRename, afterReplacement, analyses };
   });
-  assert.deepEqual(result, { before: { generations: 0, reads: 1, analyses: 0 }, afterReload: { generations: 0, reads: 1, analyses: 0 }, afterRename: 1, afterReplacement: 2, analyses: 0 });
+  assert.deepEqual(result, { uploads: ['b'.repeat(64)], before: { generations: 0, reads: 1, analyses: 0 }, afterReload: { generations: 0, reads: 1, analyses: 0 }, afterRename: 1, afterReplacement: 2, analyses: 0 });
   console.log('Fila preservada: conhecimento já vinculado não solicita adoção novamente; reload não lê índice nem reanalisa; título/hash novos invalidam somente o contexto necessário.');
 } finally {
   await browser.close();

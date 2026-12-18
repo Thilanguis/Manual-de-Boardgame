@@ -1,3 +1,4 @@
+import { guideIdentity } from './rules-maintenance.js';
 import { gameDocuments, documentGame, findDocument } from './documents.js';
 import { analyzePdf, indexMatches } from './pdf-index.js';
 import { extendOcrIndex, ocrCoverage } from './pdf-knowledge.js';
@@ -44,15 +45,25 @@ export function createPreparationQueue(repository, { scope = 'local', onChange =
     const ready = gameDocuments(game).map((document) => jobs.get(key(game, document)));
     const context = knowledgeContext(game);
     if (ready.some((job) => !job || !['ready', 'partial'].includes(job.state)) || ready.every((job) => job.knowledgeContext === context)) return;
+    const generate = ready.some((job) => job.prepareGuide === context) && repository.session.storageStatus.rulesGuideProtocol >= 2 && repository.session.storageStatus.manualAiEnabled === true && ready.some((job) => job.current > 0);
     // Marca antes da requisição para deduplicar notificações concorrentes e recargas.
     ready.forEach((job) => {
+      delete job.prepareGuide;
       job.knowledgeRequested = true;
       job.knowledgeContext = context;
     });
     await persist();
     if (token !== sequence || user !== account || !repository.session.canRead) return;
     try {
-      const result = await repository.generateKnowledge(game, { reuseOnly: true });
+      const result = await repository.generateKnowledge(
+        game,
+        generate
+          ? {
+              rulesOnly: true,
+              expectedIdentity: guideIdentity(game),
+            }
+          : { reuseOnly: true },
+      );
       if (token !== sequence || user !== account || !repository.session.canRead) return;
       ready.forEach((job) => {
         job.knowledgeStatus = result?.status || 'requested';
@@ -206,7 +217,7 @@ export function createPreparationQueue(repository, { scope = 'local', onChange =
       activeKey = null;
     }
   }
-  async function update(nextGames, { loading = false, knowledgeReady = [] } = {}) {
+  async function update(nextGames, { loading = false, knowledgeReady = [], newManuals = [] } = {}) {
     const uid = repository.session.user?.uid || 'device';
     if (!repository.session.canRead) {
       stop();
@@ -274,6 +285,18 @@ export function createPreparationQueue(repository, { scope = 'local', onChange =
         const id = key(game, doc);
         if (!jobs.has(id)) jobs.set(id, { key: id, gameId: game.id, documentId: doc.id, sourceHash: doc.manual.sha256, state: 'waiting', attempts: 0, current: 0, total: doc.manual.pages });
       }
+    // Somente um envio confirmado inicia uma geração. Abrir o catálogo continua sem consumir IA.
+    for (const uploaded of newManuals) {
+      const game = games.find((g) => g.id === uploaded.id);
+      if (!game || !repository.canPrepare(game) || knowledgeContext(game) !== knowledgeContext(uploaded)) continue;
+      const context = knowledgeContext(game);
+      for (const doc of gameDocuments(game)) {
+        const job = jobs.get(key(game, doc));
+        if (job.guideUpload === context) continue;
+        job.guideUpload = job.prepareGuide = context;
+        delete job.knowledgeContext;
+      }
+    }
     for (const prepared of knowledgeReady) {
       const game = games.find((g) => g.id === prepared.id);
       if (!game || knowledgeContext(game) !== knowledgeContext(prepared)) continue;

@@ -1,5 +1,5 @@
 // Alterar VERSION a cada publicação que modificar arquivos do aplicativo.
-const VERSION = 'acervo-v1.11.2-management-rules-46';
+const VERSION = 'acervo-v1.11.2-rule-search-47';
 const LOCAL_DEVELOPMENT = ['localhost', '127.0.0.1', '[::1]'].includes(self.location.hostname);
 const SHELL = `${VERSION}-shell`;
 const SDK = 'acervo-sdk-13.0.0';
@@ -89,6 +89,7 @@ const ESSENTIAL = [
   './js/document-panel.js',
   './js/document-order.js',
   './js/preparation-queue.js',
+  './js/rules-maintenance.js',
   './js/rule-search-worker.js',
   './js/admin-panel.js',
   './assets/icon.svg',

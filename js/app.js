@@ -1558,6 +1558,7 @@ $('game-form').onsubmit = async (event) => {
       gameSteps.go(2, false);
       throw new Error('Confira as divergências indicadas antes de salvar.');
     }
+    const hasNewManuals = !!manualBlob || additionalFiles.length > 0;
     const expectedDocuments = [...additionalFiles].map((item) => ({ id: item.id, hash: item.manual?.sha256, item }));
     if (additionalFiles.some((item) => !item.manual)) {
       gameSteps.go(1, false);
@@ -1688,7 +1689,7 @@ $('game-form').onsubmit = async (event) => {
     const prepared = await draftProfile.seedIndexes(savedGame);
     result.warning ||= prepared?.warning;
     registrationSavingId = null;
-    void preparationQueue.update([...state.games.filter((game) => game.id !== savedGame.id), savedGame], { knowledgeReady: prepared?.knowledgeReady ? [savedGame] : [] });
+    void preparationQueue.update([...state.games.filter((game) => game.id !== savedGame.id), savedGame], { knowledgeReady: prepared?.knowledgeReady ? [savedGame] : [], newManuals: hasNewManuals && !prepared?.knowledgeReady ? [savedGame] : [] });
     state.busy = false;
     closeDialog('upload-dialog');
     const documentCount = gameDocuments(savedGame).length;
