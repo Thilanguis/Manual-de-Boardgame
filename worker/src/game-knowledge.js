@@ -627,6 +627,16 @@ export async function synthesizePublicKnowledge(game, sources, env, fetcher = fe
   };
 }
 
+// O SDK e a API REST podem enumerar o mapa de complementos em ordens diferentes.
+// A identidade exige o mesmo conjunto de pares, inclusive a multiplicidade.
+export function matchesManualSet(expected, game) {
+  if (!Array.isArray(expected)) return false;
+  const actual = gameDocuments(game).map((d) => [d.id, d.manual.sha256]);
+  if (expected.length !== actual.length) return false;
+  const sorted = (pairs) => pairs.map((pair) => JSON.stringify(pair)).sort();
+  return JSON.stringify(sorted(expected)) === JSON.stringify(sorted(actual));
+}
+
 export async function knowledgeEndpoint(request, env, identity, gameId, input, ctx) {
   const game = await getDocument(env, `games/${gameId}`, identity.token);
   if (!game || game.deleting) throw new ApiError(404, 'Este jogo não está disponível.');
@@ -638,12 +648,7 @@ export async function knowledgeEndpoint(request, env, identity, gameId, input, c
   if (rulesOnly && (input.includePublic || !input.expectedIdentity || env.KNOWLEDGE_FROM_MANUAL !== 'true')) throw new ApiError(400, 'A atualização das regras requer os manuais identificados do jogo.');
   if (write && input.expectedIdentity) {
     const expected = input.expectedIdentity;
-    if (
-      normalizeText(expected.title || '') !== normalizeText(game.title) ||
-      expected.edition !== (game.edition || '') ||
-      expected.manualHash !== game.manual.sha256 ||
-      JSON.stringify(expected.documents) !== JSON.stringify(gameDocuments(game).map((d) => [d.id, d.manual.sha256]))
-    )
+    if (normalizeText(expected.title || '') !== normalizeText(game.title) || expected.edition !== (game.edition || '') || expected.manualHash !== game.manual.sha256 || !matchesManualSet(expected.documents, game))
       throw new ApiError(409, 'A identificação mudou. Salve o título, a edição e os PDFs antes de solicitar outra análise.');
   }
   if (!env.GAME_KNOWLEDGE) return json({ status: 'pending_configuration', message: 'A geração aguarda a configuração da IA.', knowledge: null });
