@@ -598,7 +598,10 @@
         <svg><use href="#i-close" /></svg>
       </button>
       <div class="detail-layout">
-        <div class="detail-cover"><img id="detail-cover" alt="" /></div>
+        <div class="detail-cover">
+          <img id="detail-cover" alt="" />
+          <select id="detail-document" aria-label="Escolher jogo ou expansão" hidden></select>
+        </div>
         <div class="detail-content">
           <p class="eyebrow">NA SUA BIBLIOTECA</p>
           <h2 id="detail-title"></h2>
@@ -683,6 +686,10 @@
         <button id="guide-close" class="button secondary small" type="button">Fechar</button>
       </div>
       <div class="dialog-body">
+        <div class="guide-game" hidden>
+          <span>Consultar regras de</span>
+          <img id="guide-cover" alt="" hidden />
+        </div>
         <p id="guide-status" role="status" aria-live="polite" hidden></p>
         <button id="guide-back" class="button secondary small rules-back" type="button" hidden>← Voltar aos assuntos</button>
         <form id="guide-query-form" class="guide-query-form" role="search" aria-label="Pesquisar ou perguntar sobre regras">

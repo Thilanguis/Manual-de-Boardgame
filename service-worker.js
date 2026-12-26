@@ -1,5 +1,5 @@
 // Alterar VERSION a cada publicação que modificar arquivos do aplicativo.
-const VERSION = 'acervo-v1.11.2-expansions-51';
+const VERSION = 'acervo-v1.11.2-cover-picker-54';
 const LOCAL_DEVELOPMENT = ['localhost', '127.0.0.1', '[::1]'].includes(self.location.hostname);
 const SHELL = `${VERSION}-shell`;
 const SDK = 'acervo-sdk-13.0.0';
@@ -85,6 +85,7 @@ const ESSENTIAL = [
   './js/preferences.js',
   './js/health-panel.js',
   './js/documents.js',
+  './js/cover-picker.js',
   './js/document-repository.js',
   './js/confirmation.js',
   './js/document-panel.js',

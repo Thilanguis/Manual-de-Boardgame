@@ -2510,22 +2510,142 @@ dialog input[type='checkbox'] {
 .document-reading-row[data-kind='expansao'] .document-reading-info strong {
   color: #ffe3a6;
 }
-.rules-scope {
+.guide-game {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  margin: 0 auto 24px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.guide-game .cover-switch {
+  width: min(184px, 100%);
+  height: auto;
+  grid-template-columns: minmax(0, 1fr) 30px;
+  grid-template-rows: 174px minmax(46px, auto);
+  border-radius: 12px;
+  overflow: hidden;
+  padding: 0;
+  background: #121216;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 600;
+}
+#guide-cover {
+  grid-area: 1 / 1 / 2 / -1;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.guide-game .cover-switch span {
+  grid-area: 2 / 1;
+  justify-self: start;
+  padding: 8px 0 8px 11px;
+  overflow-wrap: anywhere;
+}
+.guide-game .cover-switch::after {
+  grid-area: 2 / 2;
+  width: 7px;
+  height: 7px;
+  color: #e6d5f7;
+}
+.guide-game .cover-switch:hover, .guide-game:has(:popover-open) .cover-switch {
+  border-color: #c7a4e4;
+  background: #26232e;
+}
+.guide-game:has(:popover-open) .cover-switch::after {
+  transform: translateY(2px) rotate(225deg);
+}
+.cover-switch {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border: 1px solid #ffffff38;
+  border-radius: 50%;
+  background: #26252efa;
+  color: #fff;
+  box-shadow: 0 3px 12px #0006;
+  cursor: pointer;
+}
+.cover-switch::after {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.detail-cover > .cover-switch {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.cover-switch:hover, .cover-options button:hover {
+  background: #393540;
+}
+.cover-options {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 6px;
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(400px, 50dvh);
+  overflow: auto;
+  background: #201f26;
+  color: var(--text);
+  border: 1px solid #ffffff29;
+  border-radius: 14px;
+  box-shadow: 0 16px 42px #0009;
+}
+.cover-options button {
+  width: 100%;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  margin-bottom: 16px;
-  font-size: 0.9rem;
+  gap: 12px;
+  text-align: left;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 8px;
+  border-radius: 9px;
+  cursor: pointer;
 }
-.rules-scope select {
-  flex: 1 1 220px;
-  min-width: 0;
-  max-width: 100%;
+.cover-options button[aria-pressed=true] {
+  background: #c7a4e415;
+  border-color: #c7a4e466;
 }
-.rules-scope small {
-  flex-basis: 100%;
+.cover-options button[aria-pressed=true]::after {
+  content: '✓';
+  margin-left: auto;
+  color: #dcbef4;
+}
+.cover-options button img {
+  width: 46px;
+  height: 54px;
+  flex: none;
+  object-fit: contain;
+  margin: 0;
+  border-radius: 4px;
+}
+.cover-options small {
+  display: block;
+  font-size: 12px;
   color: var(--muted);
+  margin-bottom: 3px;
+}
+@media (max-width: 620px) {
+  .detail-cover {
+    position: relative;
+  }
+
 }
 
 .document-type-help {

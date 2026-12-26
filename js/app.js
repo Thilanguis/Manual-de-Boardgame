@@ -1,9 +1,11 @@
+import { createCoverPicker } from './cover-picker.js';
+import { usableKnowledge } from './knowledge-model.js';
 import { confirmAction } from './confirmation.js';
 import { lockPrivateCache } from './private-cache.js';
 import { cleanPreferences } from './preferences.js';
 import { createPreparationQueue } from './preparation-queue.js';
 import { createDocumentPanel } from './document-panel.js';
-import { DOCUMENT_TYPES, gameDocuments, findDocument, expansionLabel } from './documents.js';
+import { DOCUMENT_TYPES, gameDocuments, findDocument, expansionLabel, documentName } from './documents.js';
 import { createGameSteps } from './game-steps.js';
 import { titleCandidates } from './recognition.js';
 import { createAccountPanel } from './account-panel.js';
@@ -638,6 +640,10 @@ async function openHeroGame(game) {
   );
 }
 $('detail-dialog').addEventListener('close', () => {
+  if (!$('detail-dialog').open) {
+    editionRequest?.abort();
+    detailPicker?.reset();
+  }
   heroDetailAnimation?.cancel();
   $('detail-dialog').classList.remove('hero-sheet-reveal');
   if (!heroClosing) {
@@ -903,27 +909,18 @@ async function showGame(game, { fromHero = false } = {}) {
   state.selected = game;
   if ($('game-management-dialog').open) $('game-management-dialog').close();
   documentPanel?.open(game);
-  $('detail-title').textContent = displayTitle(game);
-  $('detail-edition').textContent = game.edition ? 'Edição · ' + game.edition : '';
-  $('detail-edition').hidden = !game.edition;
   $('detail-title-warning').hidden = !isTechnicalTitle(game.title);
   $('detail-title-warning').textContent = state.session.canEdit
     ? 'Confira o título em Gerenciar jogo → Informações. Ele parece ter vindo do nome do arquivo.'
     : 'O nome deste jogo está em revisão. O manual continua disponível.';
-  $('detail-description').textContent = displayDescription(game);
-  $('detail-description').hidden = !displayDescription(game);
-  $('detail-description').classList.remove('expanded');
-  $('detail-description-toggle').setAttribute('aria-expanded', 'false');
-  $('detail-description-toggle').textContent = 'Ver mais';
-  $('detail-cover').alt = `Capa de ${displayTitle(game)}`;
-  populateImage($('detail-cover'), game);
+  renderEdition(game);
   $('detail-tags').replaceChildren(...[...new Set([...(game.tags || []), ...(game.mechanics || []), game.gameType].filter(Boolean).map(vocabularyTerm))].map((tag) => node('span', null, tag)));
   $('detail-stats').replaceChildren();
   for (const [symbol, label, value] of [
     ['users', 'JOGADORES', playersLabel(game)],
     ['clock', 'DURAÇÃO', durationLabel(game)],
     ['users', 'IDADE', game.recommendedAge ? `${game.recommendedAge}+ anos` : 'Não informada'],
-    ['book', 'IDIOMA', { 'pt-BR': 'Português', pt: 'Português', en: 'Inglês', fr: 'Francês', es: 'Espanhol' }[game.language] || 'Não informado'],
+    ['book', 'IDIOMA', manualLanguage(findDocument(game, $('detail-document').value || undefined)?.language || game.language)],
   ]) {
     const stat = node('div'),
       content = node('div');
@@ -974,6 +971,45 @@ async function showGame(game, { fromHero = false } = {}) {
   requestAnimationFrame(updateDescriptionToggle);
   return true;
 }
+let detailPicker, editionRequest;
+const manualLanguage = code => ({ 'pt-BR': 'Português', pt: 'Português', en: 'Inglês', fr: 'Francês', es: 'Espanhol' }[code] || 'Não informado');
+function renderEdition(game) {
+  editionRequest?.abort();
+  const id = $('detail-document').value;
+  const doc = id && findDocument(game, id);
+  detailPicker.update(game);
+  $('detail-cover').alt = 'Capa de ' + (doc ? documentName(doc) : displayTitle(game));
+  $('detail-title').textContent = doc ? documentName(doc) : displayTitle(game);
+  $('detail-edition').textContent = doc ? 'Expansão de ' + displayTitle(game) : game.edition ? 'Edição · ' + game.edition : '';
+  $('detail-edition').hidden = !doc && !game.edition;
+  const language = $('detail-stats').querySelector('div:last-child strong');
+  if (language) language.textContent = manualLanguage(doc ? doc.language : game.language);
+  const description = $('detail-description');
+  description.classList.remove('expanded');
+  $('detail-description-toggle').setAttribute('aria-expanded', 'false');
+  $('detail-description-toggle').textContent = 'Ver mais';
+  description.textContent = doc ? 'Manual da expansão · ' + doc.manual.pages + ' páginas' : displayDescription(game);
+  description.hidden = !description.textContent;
+  requestAnimationFrame(updateDescriptionToggle);
+  if (!doc || !repository.getKnowledge) return;
+  editionRequest = new AbortController();
+  const { signal } = editionRequest;
+  repository.getKnowledge(game, { signal }).then(record => {
+    if (signal.aborted || !state.session.canRead) return;
+    const knowledge = usableKnowledge(record?.knowledge, game);
+    const sections = knowledge?.sections.filter(section => {
+      const source = knowledge.sources.find(item => item.id === section.sourceId);
+      return source?.pages && (section.documentId || source.documentId) === id;
+    }) || [];
+    const overview = sections.find(section => section.topic === 'visao-geral');
+    const topics = [...new Set(sections.map(section => section.title).filter(Boolean))].slice(0, 4);
+    if (overview) description.textContent = overview.text;
+    else if (topics.length) description.textContent = topics.join(' · ');
+    updateDescriptionToggle();
+  }).catch(() => {});
+}
+$('detail-document').onchange = () => renderEdition(state.selected);
+
 function updateDescriptionToggle() {
   const description = $('detail-description');
   $('detail-description-toggle').hidden = description.hidden || description.scrollHeight <= parseFloat(getComputedStyle(description).lineHeight) * 4 + 2;
@@ -989,8 +1025,8 @@ function updateManualStatus(game) {
   $('detail-manual').hidden = readableGame(game);
 }
 $('detail-favorite').onclick = () => toggleFavorite(state.selected.id);
-$('read-manual').onclick = () => reader.open(state.selected);
-$('quick-rules').onclick = () => guidePanel.open(state.selected);
+$('read-manual').onclick = () => reader.open(state.selected, { documentId: $('detail-document').value || undefined });
+$('quick-rules').onclick = () => guidePanel.open(state.selected, $('detail-document').value);
 function formatBytes(size = 0) {
   return size >= 1024 * 1024 ? `${(size / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(size / 1024)} KB`;
 }
@@ -2057,7 +2093,11 @@ async function start() {
         }
       },
     });
+    detailPicker = createCoverPicker(repository, $('detail-document'), $('detail-cover'), 'Escolher jogo ou expansão');
     documentPanel = createDocumentPanel({
+      onScope: game => {
+        if ($('detail-dialog').open) renderEdition(game);
+      },
       root: $('manage-documents'),
       readRoot: $('detail-documents'),
       repository,
@@ -2139,7 +2179,7 @@ $('retry-covers').onclick = () => {
   $('cover-warning').hidden = true;
   renderGrid();
   renderHero(true);
-  if (state.selected) void populateImage($('detail-cover'), state.selected);
+  if (state.selected && $('detail-dialog').open) renderEdition(state.selected);
 };
 $('retry-drive').onclick = async () => {
   const button = $('retry-drive');
@@ -2148,7 +2188,7 @@ $('retry-drive').onclick = async () => {
     await repository?.retryDrive?.();
     renderGrid();
     renderHero(true);
-    if (state.selected) void populateImage($('detail-cover'), state.selected);
+    if (state.selected && $('detail-dialog').open) renderEdition(state.selected);
   } catch (error) {
     showNotice(fileErrorMessage(error));
   } finally {

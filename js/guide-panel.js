@@ -1,4 +1,5 @@
-import { gameDocuments, documentGame, documentName, findDocument, DOCUMENT_TYPES } from './documents.js';
+import { createCoverPicker } from './cover-picker.js';
+import { fillGameScope, gameDocuments, documentGame, documentName, findDocument, DOCUMENT_TYPES } from './documents.js';
 import { staleSection } from './guide-model.js';
 import { indexMatches } from './pdf-index.js';
 import { fileErrorMessage } from './file-errors.js';
@@ -38,13 +39,20 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
     ask = $('guide-ask'),
     queryForm = $('guide-query-form'),
     back = $('guide-back');
-  const scopeControl = el('label', '', 'rules-scope');
   const selector = el('select');
   selector.setAttribute('aria-label', 'Consultar regras de');
-  const coverage = el('small');
-  scopeControl.append(el('span', 'Consultar regras de'), selector, coverage);
-  scopeControl.hidden = true;
-  back.before(scopeControl);
+  selector.hidden = true;
+  const card = $('guide-cover').parentElement;
+  card.append(selector);
+  const picker = createCoverPicker(repository, selector, $('guide-cover'), 'Consultar regras de');
+  const caption = el('span');
+  picker.button.append($('guide-cover'), caption);
+  function showEdition() {
+    picker.update(game);
+    $('guide-title').textContent = game.title;
+    caption.textContent = selector.value ? documentName(findDocument(game, selector.value)) : 'Jogo base e complementos';
+    picker.button.setAttribute('aria-label', 'Consultar regras de ' + caption.textContent);
+  }
   const worker = new Worker(new URL('./rule-search-worker.js', import.meta.url), { type: 'module' });
   let game,
     published,
@@ -68,7 +76,7 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
     mode = next;
     dialog.dataset.ruleView = next;
     queryForm.hidden = next === 'chat';
-    scopeControl.hidden = next === 'chat' || selector.options.length < 2;
+    card.hidden = next === 'chat' || selector.options.length < 2;
     view.hidden = next === 'chat';
     back.textContent = next === 'chat' ? '← Voltar à busca' : '← Voltar aos assuntos';
     back.hidden = next === 'pdf' && !input.value.trim();
@@ -109,19 +117,10 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
     status.textContent = [...errors.values()].join(' ');
     status.hidden = !status.textContent;
   };
-  function configureScope() {
-    const previous = selector.value;
-    const base = el('option', 'Jogo base e complementos');
-    base.value = '';
-    selector.replaceChildren(base);
-    for (const doc of gameDocuments(game)) {
-      if (doc.documentType !== 'expansao') continue;
-      const option = el('option', 'Expansão · ' + documentName(doc));
-      option.value = doc.id;
-      selector.append(option);
-    }
-    if (previous && findDocument(game, previous)?.documentType === 'expansao') selector.value = previous;
-    scopeControl.hidden = mode === 'chat' || selector.options.length < 2;
+  function configureScope(previous = selector.value) {
+    fillGameScope(selector, game, previous);
+    showEdition();
+    card.hidden = mode === 'chat' || selector.options.length < 2;
   }
   function scopedContext() {
     const documents = gameDocuments(game).filter((doc) => (selector.value ? doc.id === selector.value : doc.documentType !== 'expansao'));
@@ -141,13 +140,10 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
   }
   function context() {
     const data = scopedContext();
-    const count = (data.guide?.sections.length || 0) + (data.knowledge?.sections.filter((section) => data.knowledge.sources.some((source) => source.id === section.sourceId && source.pages)).length || 0);
-    coverage.textContent = loading
-      ? 'Conferindo PDFs e resumos…'
-      : data.indexes.length + ' de ' + data.documents.length + (data.documents.length === 1 ? ' PDF com busca · ' : ' PDFs com busca · ') + (count === 0 ? 'Sem resumo disponível' : count === 1 ? '1 assunto salvo' : count + ' assuntos salvos');
     worker.postMessage({ type: 'context', ...data });
   }
   selector.onchange = () => {
+    showEdition();
     clearTimeout(timer);
     if (selectedTopic) input.value = '';
     selectedTopic = null;
@@ -510,8 +506,7 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
     if (dialog.open) dialog.close();
     document.body.classList.remove('modal-open');
     selector.replaceChildren();
-    scopeControl.hidden = true;
-    coverage.textContent = '';
+    picker.reset();
     game = published = knowledge = null;
     indexes = [];
     errors.clear();
@@ -636,23 +631,23 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
       const token = sequence;
       await Promise.all([loadIndexes(token), loadKnowledge(token)]);
     },
-    async open(nextGame) {
+    async open(nextGame, initialScope = '') {
       close();
       if (!repository.session.canRead) return;
       returnFocus = document.activeElement;
       game = nextGame;
-      configureScope();
+      configureScope(initialScope);
       loading = true;
       questionControls();
       const token = ++sequence;
-      $('guide-title').textContent = game.title;
       $('guide-mode').textContent = 'CONSULTAR REGRAS';
       input.hidden = false;
       document.querySelectorAll('dialog[open]').forEach((node) => node.close());
       document.body.classList.add('modal-open');
       dialog.showModal();
       overview();
-      input.focus();
+      view.parentElement.scrollTop = 0;
+      input.focus({ preventScroll: true });
       await Promise.all([
         loadIndexes(token),
         loadKnowledge(token),

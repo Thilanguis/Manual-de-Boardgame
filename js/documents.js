@@ -48,3 +48,18 @@ export function expansionLabel(game) {
   if (!count && /^expansão(?:\s|$)/i.test(game?.gameType || '')) return 'Expansão';
   return count ? count + (count === 1 ? ' expansão' : ' expansões') : '';
 }
+
+export function fillGameScope(select, game, selected = '') {
+  const option = (label, value) => {
+    const item = document.createElement('option');
+    item.textContent = label;
+    item.value = value;
+    return item;
+  };
+  const expansions = gameDocuments(game).filter((doc) => doc.documentType === 'expansao');
+  select.replaceChildren(
+    option('Jogo base e complementos', ''),
+    ...expansions.map((doc) => option('Expansão · ' + documentName(doc), doc.id))
+  );
+  select.value = expansions.some((doc) => doc.id === selected) ? selected : '';
+}

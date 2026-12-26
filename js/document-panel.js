@@ -1,6 +1,6 @@
 import { confirmAction } from './confirmation.js';
 import { MAX_PDF_BYTES } from './pdf-limits.js';
-import { DOCUMENT_TYPES, gameDocuments, primaryDocumentId, documentName, expansionLabel } from './documents.js';
+import { DOCUMENT_TYPES, gameDocuments, primaryDocumentId, documentName, expansionLabel, fillGameScope } from './documents.js';
 import { inspectPdf } from './pdf.js';
 import { PREPARATION_LABELS } from './preparation-queue.js';
 import { createDocumentOrder } from './document-order.js';
@@ -16,7 +16,7 @@ function searchNotice(job, blocked) {
   if (blocked || job.state === 'paused') return ' · Preparo pausado';
   return job.state === 'attention' ? ' · Falha na preparação' : '';
 }
-export function createDocumentPanel({ root, readRoot, repository, queue, openManual, onNotice, onSaved }) {
+export function createDocumentPanel({ root, readRoot, repository, queue, openManual, onNotice, onSaved, onScope }) {
   let game,
     sequence = 0,
     busy = false,
@@ -125,6 +125,12 @@ export function createDocumentPanel({ root, readRoot, repository, queue, openMan
     const documents = gameDocuments(game),
       blocked = queue.blockedReason?.() || '';
     const expansionCount = expansionLabel(game);
+    const picker = document.getElementById('detail-document');
+    if (picker) {
+      fillGameScope(picker, game, picker.dataset.gameId === game.id ? picker.value : '');
+      picker.dataset.gameId = game.id;
+      onScope?.(game);
+    }
     const badge = document.getElementById('detail-expansions');
     if (badge) {
       badge.hidden = !expansionCount;
