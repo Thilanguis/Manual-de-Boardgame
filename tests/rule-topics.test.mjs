@@ -94,3 +94,16 @@ test('título traduzido mantém o destino da página traduzida e a evidência or
   assert.equal(result.originalText, original);
   assert.equal(result.page, 2);
 });
+
+test('um assunto revisado da expansão aponta para a página da expansão e descarta versões antigas', () => {
+  const sourceHash = 'b'.repeat(64);
+  const expansion = { id: 'extra', documentType: 'expansao', manual: { sha256: sourceHash, pages: 8 } };
+  const section = { id: 'stairs', title: 'Escadas', text: 'Gaste uma bota para subir pela escada.', documentId: 'extra', page: 7, sourceHash, language: 'pt-BR' };
+  const ctx = { documents: [expansion], guide: { sourceHash: hash, sections: [section] }, indexes: [] };
+  const [result] = ruleTopicResults(ctx, 'escadas');
+  assert.equal(result.page, 7);
+  assert.equal(result.documentId, 'extra');
+  assert.equal(result.sourceHash, sourceHash);
+  expansion.manual.sha256 = 'c'.repeat(64);
+  assert.equal(ruleTopics(ctx).length, 0);
+});

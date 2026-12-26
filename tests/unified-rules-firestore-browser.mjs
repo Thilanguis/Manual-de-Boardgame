@@ -330,6 +330,7 @@ try {
     (response) => response.data?.knowledge?.sections.some((section) => section.review === 'manual'),
   );
   await owner.getByRole('button', { name: 'Analisar PDFs com IA', exact: true }).click();
+  await owner.locator('#action-confirmation .primary').click();
   const updated = await eventually(
     () => api(owner, path),
     (response) => response.data?.status === 'ready' && backend.knowledge.calls.length === 2,

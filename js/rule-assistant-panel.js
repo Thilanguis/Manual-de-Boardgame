@@ -1,5 +1,5 @@
 import { assistantIdentity, RULE_ASSISTANT_LIMITS as limits } from './rule-assistant-contract.js';
-import { findDocument } from './documents.js';
+import { findDocument, documentName } from './documents.js';
 import { renderRuleReading } from './rule-reading.js';
 
 const el = (tag, text = '', className = '') => {
@@ -272,6 +272,10 @@ export function createRuleAssistantPanel({ repository, container, getGame, pageB
     selected = { topic: general ? 'Regras do jogo' : String(result.title || 'Regras do jogo').slice(0, 160), documentId: result.documentId || 'main', sourceHash: result.sourceHash, page: result.page };
     heading.textContent = general ? 'Pergunta sobre o jogo' : `Perguntar sobre: ${selected.topic}`;
     contextLabel.textContent = general ? 'Consulta aos documentos compatíveis do jogo.' : `Assunto selecionado no PDF · página ${result.page}.`;
+    if (doc?.documentType === 'expansao') {
+      if (general) heading.textContent = 'Pergunta sobre a expansão';
+      contextLabel.textContent = 'Expansão · ' + documentName(doc) + (general ? '' : ' · página ' + result.page);
+    }
     panel.hidden = false;
     reset(false);
     input.value = question;

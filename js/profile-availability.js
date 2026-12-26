@@ -6,7 +6,7 @@ export function profileUnavailable(health, { draft = false, combined = false } =
   if (combined && !(health.profileMetadataProtocol >= 2))
     return {
       reason: 'server-update',
-      message: 'O Worker conectado ainda não oferece a ficha Gemini com PDF e fontes públicas. As correções locais precisam ser publicadas no servidor. Nenhuma geração foi iniciada; os fatos já encontrados foram preservados.',
+      message: 'O servidor precisa ser atualizado para combinar o PDF com fontes públicas. As informações já encontradas foram mantidas.',
     };
   if (draft && !(health.profileMetadataProtocol >= 1)) return { reason: 'server-update', message: 'O servidor precisa ser atualizado para analisar a ficha com IA. Nenhuma geração foi iniciada.' };
   if (health.knowledgeConfigured !== true || health.manualAiEnabled !== true) return { reason: 'connection', message: 'A disponibilidade da IA não foi confirmada. Nenhuma geração foi iniciada.' };

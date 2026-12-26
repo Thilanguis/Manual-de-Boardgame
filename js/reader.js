@@ -302,7 +302,7 @@ export function createReader({ repository, getProgress, saveProgress, onError })
     }
     refreshVisible();
   }
-  async function close() {
+  async function close({ switching = false } = {}) {
     remember();
     controller?.abort();
     ++sequence;
@@ -328,8 +328,14 @@ export function createReader({ repository, getProgress, saveProgress, onError })
     searchedQuery = '';
     searchStatus('');
     el('reader-search-toggle').setAttribute('aria-expanded', 'false');
-    reader.hidden = true;
-    document.body.classList.remove('reader-open');
+    if (!switching) {
+      reader.close();
+      reader.hidden = true;
+      document.body.classList.remove('reader-open');
+      if (returnFocus?.isConnected && returnFocus.getClientRects().length) returnFocus.focus({ preventScroll: true });
+      else if (!document.querySelector('dialog[open]')) el('hero-main')?.focus({ preventScroll: true });
+      returnFocus = null;
+    }
     const previous = pdf;
     pdf = null;
     // Outra abertura tem canvases próprios e não precisa aguardar uma tarefa
@@ -341,10 +347,13 @@ export function createReader({ repository, getProgress, saveProgress, onError })
     el('reader-document-picker').hidden = true;
     el('reader-title').textContent = el('reader-subtitle').textContent = '';
     await previous?.destroy().catch(() => {});
-    if (returnFocus?.isConnected && !returnFocus.closest('dialog') && returnFocus.getClientRects().length) returnFocus.focus({ preventScroll: true });
-    else el('hero-main')?.focus({ preventScroll: true });
   }
-  el('reader-close').onclick = close;
+  el('reader-close').onclick = () => void close();
+  reader.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    if (!search.hidden) toggleSearch(false);
+    else void close();
+  });
   el('reader-document').onchange = (event) => {
     if (sourceGame) void api.open(sourceGame, { documentId: event.target.value });
   };
@@ -520,15 +529,21 @@ export function createReader({ repository, getProgress, saveProgress, onError })
         onError(new Error('Esta referência pertence a outra versão do PDF.'));
         return;
       }
-      if (!reader.hidden) await close();
+      if (!reader.hidden) {
+        const switching = sequence + 1;
+        await close({ switching: true });
+        if (sequence !== switching || !repository.session.canRead) return;
+      } else {
+        returnFocus = document.activeElement;
+        const destination = el('game-management-dialog')?.open ? 'ao gerenciamento do jogo' : el('detail-dialog')?.open ? 'ao jogo' : 'à biblioteca';
+        el('reader-close').setAttribute('aria-label', 'Voltar ' + destination);
+        document.body.classList.add('reader-open');
+        reader.hidden = false;
+        reader.showModal();
+      }
       const opening = ++sequence;
       controller?.abort();
       const control = (controller = new AbortController());
-      returnFocus = document.activeElement;
-      document.querySelectorAll('dialog[open]').forEach((dialog) => dialog.close());
-      document.body.classList.remove('modal-open');
-      document.body.classList.add('reader-open');
-      reader.hidden = false;
       game = documentGame(nextGame, doc);
       sourceGame = nextGame;
       const selector = el('reader-document');
@@ -536,7 +551,7 @@ export function createReader({ repository, getProgress, saveProgress, onError })
         ...gameDocuments(nextGame).map((document) => {
           const option = window.document.createElement('option');
           option.value = document.id;
-          option.textContent = `${documentName(document)} · ${document.manual.pages} ${document.manual.pages === 1 ? 'página' : 'páginas'}`;
+          option.textContent = `${document.documentType === 'expansao' ? 'Expansão · ' : ''}${documentName(document)} · ${document.manual.pages} ${document.manual.pages === 1 ? 'página' : 'páginas'}`;
           return option;
         }),
       );

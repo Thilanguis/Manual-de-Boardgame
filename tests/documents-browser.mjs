@@ -24,7 +24,10 @@ const context = await browser.newContext({ serviceWorkers: 'block' }),
   page = await context.newPage(),
   errors = [];
 page.on('pageerror', (error) => errors.push(error.message));
-page.on('dialog', (dialog) => dialog.accept());
+page.on('dialog', (dialog) => {
+  errors.push('Alerta inesperado do navegador: ' + dialog.type());
+  return dialog.dismiss();
+});
 await context.route('**/config/app-config.js', (route) => route.fulfill({ contentType: 'text/javascript', body: `export const APP_CONFIG={allowLocalDevelopment:true,firebase:null,fileStorage:{},maxPdfBytes:52428800};` }));
 const readStore = async (store = 'games', database = 'acervo-library-v1') =>
   page.evaluate(
@@ -196,6 +199,22 @@ try {
     }
   }
   await page.locator('#reader-close').click();
+  const detail = page.locator('#detail-dialog');
+  assert(await detail.isVisible());
+  assert.equal(await page.locator('#detail-title').textContent(), saved.title);
+  await page.locator('#read-manual').click();
+  await page.waitForSelector('#pdf-page[data-rendered]');
+  await page.keyboard.press('Escape');
+  assert(await detail.isVisible());
+  assert(await page.locator('#read-manual').evaluate((button) => document.activeElement === button));
+  await page.locator('[data-read-document-id]').nth(1).getByRole('button', { name: /^Ler documento/ }).click();
+  await page.getByRole('button', { name: 'Voltar ao jogo', exact: true }).click();
+  assert(await detail.isVisible());
+  await page.locator('[data-close=detail-dialog]').click();
+  await detail.waitFor({ state: 'hidden' });
+  await page.locator('.recent-card').first().click();
+  await page.getByRole('button', { name: 'Voltar à biblioteca', exact: true }).click();
+  assert.equal(await detail.isVisible(), false);
   await page.reload();
   await page.locator('.card-main').click();
   await page.waitForSelector('#detail-documents .document-reading-row');
@@ -269,7 +288,16 @@ try {
     ref = Object.values(beforeReplace.documents).find((doc) => doc.name === 'Referencia da Ilha');
   const reference = page.locator(`.document-row[data-document-id="${ref.id}"]`);
   await reference.locator('summary').click();
-  await reference.locator('input[type=file]').setInputFiles(await pdf('Referencia revisada', 'TravessiaNova'));
+  const revised = await pdf('Referencia revisada', 'TravessiaNova');
+  const confirmation = page.locator('#action-confirmation');
+  await reference.locator('input[type=file]').setInputFiles(revised);
+  await confirmation.waitFor();
+  assert.equal(await confirmation.locator('dd').last().textContent(), revised.name);
+  await page.keyboard.press('Escape');
+  await confirmation.waitFor({ state: 'hidden' });
+  assert.equal((await readStore())[0].documents[ref.id].manual.sha256, ref.manual.sha256);
+  await reference.locator('input[type=file]').setInputFiles(revised);
+  await confirmation.getByRole('button', { name: 'Substituir PDF' }).click();
   await eventually(readStore, (records) => records[0]?.documents[ref.id]?.manual.sha256 !== ref.manual.sha256);
   const afterReplace = (await readStore())[0];
   assert.equal(afterReplace.documents.main.manual.sha256, beforeReplace.documents.main.manual.sha256);
@@ -283,6 +311,12 @@ try {
   const errata = page.locator('.document-row').filter({ hasText: 'Errata da Ilha' });
   await errata.locator('summary').click();
   await errata.getByRole('button', { name: 'Remover PDF' }).click();
+  await confirmation.getByRole('button', { name: 'Cancelar' }).click();
+  await confirmation.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.document-row').count(), 3);
+  assert(await errata.locator('details').evaluate((d) => d.open));
+  await errata.getByRole('button', { name: 'Remover PDF' }).click();
+  await confirmation.getByRole('button', { name: 'Remover PDF' }).click();
   await page.waitForFunction(() => document.querySelectorAll('.document-row').length === 2);
   for (const [name, width, height] of [
     ['desktop', 1440, 1000],
@@ -294,6 +328,28 @@ try {
     await mkdir('test-output', { recursive: true });
     await page.screenshot({ path: `test-output/documents-${name}.png` });
   }
+  const choosing = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Adicionar expansão' }).click();
+  await (await choosing).setFiles([await pdf('Ilha do Norte', 'Geleiras'), await pdf('Ilha do Sul', 'Vulcoes')]);
+  await page.waitForFunction(() => document.querySelectorAll('[data-kind=expansao]').length === 2);
+  assert.equal(await page.locator('#detail-expansions').textContent(), '2 expansões');
+  await page.locator('[data-close=game-management-dialog]').click();
+  await page.locator('#quick-rules').click();
+  const scope = page.getByRole('combobox', { name: 'Consultar regras de' });
+  assert.equal(await scope.locator('option').count(), 3);
+  await page.locator('#guide-search').fill('Exploracao');
+  await page.waitForFunction(() => document.querySelector('#guide-content').dataset.query === 'Exploracao' && document.querySelector('.rule-result[data-document="main"]'));
+  await page.locator('#guide-search').fill('Geleiras');
+  await page.waitForFunction(() => document.querySelector('#guide-content').dataset.query === 'Geleiras');
+  assert.doesNotMatch(await page.locator('#guide-content').textContent(), /Ilha do Norte/);
+  await scope.selectOption({ label: 'Expansão · Ilha do Norte' });
+  await page.locator('.rule-result').first().waitFor();
+  assert.match(await page.locator('#guide-content').textContent(), /Ilha do Norte/);
+  await scope.selectOption({ label: 'Expansão · Ilha do Sul' });
+  await page.locator('#guide-search').fill('Vulcoes');
+  await page.waitForFunction(() => document.querySelector('#guide-content').dataset.query === 'Vulcoes' && document.querySelector('.rule-result'));
+  assert.match(await page.locator('#guide-content').textContent(), /Ilha do Sul/);
+  assert.doesNotMatch(await page.locator('#guide-content').textContent(), /Ilha do Norte/);
   assert.deepEqual(errors, []);
   await writeFile(
     'test-output/documents-report.json',

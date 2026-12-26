@@ -1,3 +1,6 @@
+import { staleSection } from './guide-model.js';
+import { gameDocuments, documentName } from './documents.js';
+import { confirmAction } from './confirmation.js';
 import { guideIdentity } from './rules-maintenance.js';
 import { knowledgeSummary, verifiedKnowledgeFields } from './knowledge-model.js';
 import { observeKnowledge } from './knowledge-observer.js';
@@ -11,6 +14,7 @@ export function createKnowledgePanel({ root, repository, onNotice, openManual })
   const edits = new Map();
   let game,
     record,
+    reviewed = [],
     sequence = 0,
     timer,
     dirty = false,
@@ -37,6 +41,19 @@ export function createKnowledgePanel({ root, repository, onNotice, openManual })
     if (!active || !game) return;
     if (!observation) {
       const token = sequence;
+      reviewed = [];
+      if (repository.getGuide && gameDocuments(game).length > 1) {
+        void repository
+          .getGuide(game)
+          .then((guide) => {
+            if (token !== sequence || !active || !repository.session.canRead || !repository.session.canEdit) return;
+            reviewed = guide?.sections.filter((section) => !staleSection(game, section, guide.sourceHash)) || [];
+            if (record && !dirty) render();
+          })
+          .catch(() => {
+            if (token === sequence && active) onNotice('Não foi possível contar os assuntos do guia revisado.');
+          });
+      }
       observation = observeKnowledge(repository, game, {
         onRecord(next) {
           if (token !== sequence || !active || !repository.session.canEdit || !repository.session.canRead) return;
@@ -59,11 +76,11 @@ export function createKnowledgePanel({ root, repository, onNotice, openManual })
     root.replaceChildren();
     if (!game || !repository.session.canEdit || !repository.session.canRead) return;
     const summary = knowledgeSummary(record, game);
-    const count = summary.sections.length;
+    const count = summary.sections.length + reviewed.length;
     const status = {
       running: 'Analisando os manuais…',
       waiting_index: 'Os PDFs ainda estão sendo preparados.',
-      not_started: 'Nenhum assunto salvo para estes PDFs.',
+      not_started: count ? '' : 'Nenhum assunto salvo para estes PDFs.',
       ready: count ? '' : 'A análise não encontrou assuntos disponíveis para estes PDFs.',
     };
     const label = el('p', status[record?.status] ?? (record?.message || (count ? '' : 'Nenhum assunto salvo para estes PDFs.')));
@@ -80,18 +97,25 @@ export function createKnowledgePanel({ root, repository, onNotice, openManual })
     analysis.className = 'management-analysis';
     if (repository.generateKnowledge && !['pending_configuration', 'pending_authorization'].includes(record?.status)) {
       const update = button('Analisar PDFs com IA', async () => {
-        if (!confirm('Analisar os manuais para gerar ou atualizar o guia de regras? Isso utiliza a cota de IA. Suas correções salvas serão preservadas.')) return;
-        if (dirty && !confirm('Descartar alterações ainda não salvas?')) return;
-        const token = sequence,
-          target = game;
+        const token = sequence;
+        const target = game;
+        const accepted = await confirmAction({
+          title: 'Atualizar o guia de regras?',
+          message: 'A análise usa a cota de IA e mantém as correções salvas.' + (dirty ? ' As alterações ainda não salvas serão descartadas.' : ''),
+          accept: dirty ? 'Descartar e analisar' : 'Analisar PDFs',
+        });
+        if (!accepted || token !== sequence || !active || !repository.session.canEdit || !repository.session.canRead) return;
         clearTimeout(timer);
-        edits.clear();
-        dirty = false;
+        const submitted = new Map(edits);
         try {
           const health = repository.session.storageStatus;
           const options = health?.rulesGuideProtocol >= 2 && health.manualKnowledgeProtocol >= 1 ? { rulesOnly: true, expectedIdentity: guideIdentity(target) } : health?.profileMetadataProtocol >= 2 ? { includePublic: true } : {};
           const next = await repository.generateKnowledge(target, { force: true, ...options });
           if (token !== sequence) return;
+          if (next?.status !== 'quota') {
+            for (const [id, value] of submitted) if (edits.get(id) === value) edits.delete(id);
+            dirty = edits.size > 0;
+          }
           record = next;
         } catch (error) {
           if (token !== sequence) return;
@@ -116,14 +140,20 @@ export function createKnowledgePanel({ root, repository, onNotice, openManual })
         );
       }
     }
-    if (summary.limitations.length || summary.documents.length) {
+    const documents = gameDocuments(game);
+    if (summary.limitations.length || summary.documents.length || documents.length > 1) {
       const limitations = el('details');
-      limitations.append(el('summary', summary.limitations.length ? 'Fontes e limitações da análise' : 'PDFs analisados'));
-      for (const doc of summary.documents) limitations.append(el('p', doc.name));
+      limitations.append(el('summary', documents.length > 1 ? 'Resumos por PDF' : summary.limitations.length ? 'Fontes e limitações da análise' : 'PDFs analisados'));
+      for (const doc of documents) {
+        const sources = new Set(summary.documents.filter((source) => (source.documentId || 'main') === doc.id).map((source) => source.id));
+        const total = summary.sections.filter((section) => sources.has(section.sourceId)).length + reviewed.filter((section) => (section.documentId || 'main') === doc.id).length;
+        const status = total ? (total === 1 ? '1 assunto salvo' : total + ' assuntos salvos') : 'Sem resumo para este PDF';
+        limitations.append(el('p', documentName(doc) + ' · ' + status));
+      }
       for (const text of summary.limitations) limitations.append(el('p', text));
       root.insertBefore(limitations, analysis.parentNode ? analysis : null);
     }
-    if (!count) return;
+    if (!summary.sections.length) return;
     const knowledge = { ...record.knowledge, fields: verifiedKnowledgeFields(record.knowledge, game) };
     const details = el('details');
     details.className = 'knowledge-details';
@@ -138,18 +168,21 @@ export function createKnowledgePanel({ root, repository, onNotice, openManual })
       text.maxLength = 6000;
       text.setAttribute('aria-label', `Texto: ${section.title}`);
       text.oninput = () => {
-        dirty = true;
-        edits.set(section.id, text.value);
+        if (text.value === section.text) edits.delete(section.id);
+        else edits.set(section.id, text.value);
+        dirty = edits.size > 0;
       };
       row.append(
         text,
         button('Salvar correção', async () => {
           if (!text.value.trim()) throw new Error('Escreva a informação corrigida.');
           const token = sequence;
+          const submitted = text.value;
           const next = await repository.reviewKnowledge(game, record.revision, [{ id: section.id, text: text.value, review: 'manual' }]);
           if (token !== sequence || !repository.session.canRead || !repository.session.canEdit) return;
           record = next;
-          edits.delete(section.id);
+          if (text.value === submitted) edits.delete(section.id);
+          else edits.set(section.id, text.value);
           dirty = edits.size > 0;
           render();
         }),
@@ -209,6 +242,7 @@ export function createKnowledgePanel({ root, repository, onNotice, openManual })
     close() {
       this.suspend();
       game = record = null;
+      reviewed = [];
       edits.clear();
       dirty = false;
       root.replaceChildren();

@@ -619,7 +619,7 @@
             </button>
           </div>
           <section id="detail-documents-disclosure" class="game-documents-summary">
-            <h3>Manuais deste jogo</h3>
+            <h3>Manuais deste jogo <span id="detail-expansions" hidden></span></h3>
             <div id="detail-documents"></div>
             <p class="manual-caption" id="detail-manual" hidden></p>
           </section>
@@ -978,7 +978,7 @@
         </details>
       </div>
     </dialog>
-    <section id="reader" class="reader" aria-label="Leitor de manual" hidden>
+    <dialog id="reader" class="reader" aria-label="Leitor de manual" hidden>
       <header class="reader-header">
         <button class="icon-button" id="reader-close" aria-label="Voltar à biblioteca">
           <svg><use href="#i-back" /></svg>
@@ -1025,7 +1025,7 @@
           <svg><use href="#i-arrow" /></svg>
         </button>
       </footer>
-    </section>
+    </dialog>
     <div class="notice" id="notice" role="status" hidden>
       <span id="notice-text"></span>
       <button class="text-button" id="notice-action" hidden></button>

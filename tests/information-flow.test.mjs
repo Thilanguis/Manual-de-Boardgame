@@ -123,7 +123,7 @@ test('complementação da ficha exige protocolo atual, sem consumir IA no Worker
   f.repo.session.storageStatus.profileMetadataProtocol = 1;
   await f.flow.complete({ includePublic: true });
   assert.equal(f.counts().generations, 0);
-  assert.match(f.status.at(-1), /Worker conectado ainda não oferece/);
+  assert.match(f.status.at(-1), /servidor precisa ser atualizado/);
   f.flow.stop();
 });
 test('troca de edição e perda de permissão ignoram respostas da sessão anterior', async () => {

@@ -87,7 +87,7 @@ function targetResults(context, target) {
   if (target.kind === 'knowledge') {
     return searchKnowledge({ ...context.knowledge, sections: [target.section] }, target.section.title);
   } else if (target.kind === 'guide') {
-    return searchRules(null, { ...context.guide, sections: [target.section] }, target.section.title, { currentHash: target.section.sourceHash || context.guide.sourceHash }).map((result) => ({
+    return searchRules(null, { ...context.guide, sections: [target.section] }, target.section.title, { currentHash: context.guide.sourceHash }).map((result) => ({
       ...result,
       documentId: target.section.documentId || 'main',
       sourceHash: target.section.sourceHash || context.guide.sourceHash,

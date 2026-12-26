@@ -112,7 +112,7 @@ try {
   }));
   assert.equal(state.options.includePublic, true);
   assert.equal(state.progress, 'Reconhecendo as páginas escaneadas…');
-  assert.match(state.status, /Worker conectado ainda não oferece/);
+  assert.match(state.status, /servidor precisa ser atualizado/);
   assert.doesNotMatch(state.status, /Nenhuma correspondência|Completando informações/);
   assert.match(state.details, /Análise antiga; ficha ainda não examinada por completo/);
   assert.doesNotMatch(state.details, /Análise concluída/);

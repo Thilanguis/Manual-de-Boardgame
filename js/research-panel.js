@@ -140,7 +140,7 @@ export function createResearchPanel({
     try {
       const response = await getRepository().research('sources', null, { signal, timeoutMs: 1500 });
       if (signal?.aborted) return;
-      if (response.protocol !== RESEARCH_PROTOCOL) throw new Error(`API incompatível com o site ${RESEARCH_VERSION}. Atualize o Worker e o site; nenhuma consulta completa foi realizada.`);
+      if (response.protocol !== RESEARCH_PROTOCOL) throw new Error('O site e o servidor estão em versões diferentes. Recarregue a página e tente a pesquisa novamente.');
       const version = root.querySelector('[data-research-version]');
       if (version) version.textContent = `Site ${RESEARCH_VERSION} · API ${response.apiVersion} · protocolo compatível`;
       sources = response.sources;

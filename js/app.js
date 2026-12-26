@@ -1,8 +1,9 @@
+import { confirmAction } from './confirmation.js';
 import { lockPrivateCache } from './private-cache.js';
 import { cleanPreferences } from './preferences.js';
 import { createPreparationQueue } from './preparation-queue.js';
 import { createDocumentPanel } from './document-panel.js';
-import { DOCUMENT_TYPES, gameDocuments, findDocument } from './documents.js';
+import { DOCUMENT_TYPES, gameDocuments, findDocument, expansionLabel } from './documents.js';
 import { createGameSteps } from './game-steps.js';
 import { titleCandidates } from './recognition.js';
 import { createAccountPanel } from './account-panel.js';
@@ -47,6 +48,7 @@ let repository,
   documentPanel,
   additionalFiles = [],
   registrationSavingId = null,
+  savedRegistration = null,
   reader,
   draft = null,
   registrationOcr = null,
@@ -198,7 +200,7 @@ function closeDialog(id, { animateHero = false } = {}) {
   $(id).close();
 }
 document.querySelectorAll('[data-close]').forEach((button) => (button.onclick = () => closeDialog(button.dataset.close, { animateHero: true })));
-document.querySelectorAll('dialog').forEach((dialog) => {
+document.querySelectorAll('dialog:not(#reader)').forEach((dialog) => {
   dialog.addEventListener('cancel', (event) => {
     if (dialog.id === 'detail-dialog' && heroDockGameId && state.session.canRead && !heroMotion.matches) {
       event.preventDefault();
@@ -278,7 +280,7 @@ function renderGrid() {
   $('title-repairs').replaceChildren();
   for (const game of state.session.canEdit ? repair : []) {
     const row = node('div', 'unavailable-row');
-    row.append(node('p', null, 'Um jogo está com título técnico. Confirme o nome para melhorar a biblioteca.'));
+    row.append(node('p', null, 'O título de um jogo parece ser o nome do arquivo. Confira antes de salvar.'));
     const fix = node('button', 'button secondary small', 'Revisar título');
     fix.type = 'button';
     fix.onclick = () => showGame(game);
@@ -301,6 +303,11 @@ function renderGrid() {
     overlayLabel.prepend(icon('book'));
     overlay.append(overlayLabel);
     cover.append(overlay);
+    const expansions = expansionLabel(game);
+    if (expansions) {
+      cover.append(node('span', 'expansion-badge', expansions));
+      button.setAttribute('aria-label', 'Ver ' + displayTitle(game) + ', ' + expansions);
+    }
     const meta = node('div', 'card-meta');
     if (game.deleting) meta.append(node('span', null, 'Exclusão pendente'));
     if (game.minPlayers) {
@@ -610,7 +617,7 @@ async function openHeroGame(game) {
     return;
   }
   // O mesmo diálogo participa de todo o percurso: não há troca de cópias ou planos 3D que se cruzam.
-  showGame(latest, { fromHero: true });
+  await showGame(latest, { fromHero: true });
   const dialog = $('detail-dialog');
   if (!dialog.open) {
     cancelHeroOpening();
@@ -883,8 +890,14 @@ function renderFavorite() {
   $('detail-favorite').setAttribute('aria-pressed', String(favorite));
   $('detail-favorite').setAttribute('aria-label', favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos');
 }
-function showGame(game, { fromHero = false } = {}) {
-  if (knowledgePanel?.isBusy() && !confirm('Há alterações não salvas no conhecimento. Descartar e abrir este jogo?')) return;
+async function showGame(game, { fromHero = false } = {}) {
+  if (knowledgePanel?.isBusy()) {
+    const session = state.session;
+    const accepted = await confirmAction({ title: 'Descartar alterações?', message: 'As correções que você ainda não salvou no guia de regras serão perdidas ao abrir o jogo.', accept: 'Descartar e abrir' });
+    if (!accepted || state.session !== session || !session.canRead) return;
+    game = state.games.find((item) => item.id === game.id);
+    if (!game) return;
+  }
   knowledgePanel?.close();
   rememberGame(game, { keepOpening: fromHero });
   state.selected = game;
@@ -895,7 +908,7 @@ function showGame(game, { fromHero = false } = {}) {
   $('detail-edition').hidden = !game.edition;
   $('detail-title-warning').hidden = !isTechnicalTitle(game.title);
   $('detail-title-warning').textContent = state.session.canEdit
-    ? 'O título original deste cadastro é técnico e precisa de revisão. Use Editar informações para confirmar o nome real.'
+    ? 'Confira o título em Gerenciar jogo → Informações. Ele parece ter vindo do nome do arquivo.'
     : 'O nome deste jogo está em revisão. O manual continua disponível.';
   $('detail-description').textContent = displayDescription(game);
   $('detail-description').hidden = !displayDescription(game);
@@ -982,6 +995,7 @@ function formatBytes(size = 0) {
   return size >= 1024 * 1024 ? `${(size / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(size / 1024)} KB`;
 }
 function resetDraft() {
+  savedRegistration = null;
   informationFlow?.stop();
   researchPanel.reset();
   metadataForm?.reset();
@@ -1049,7 +1063,7 @@ function fillForm() {
   form.hidden = false;
   gameSteps.show();
   $('title-warning').hidden = !isTechnicalTitle(draft.title);
-  $('title-warning').textContent = 'Este cadastro usa um nome técnico. Escolha uma alternativa ou digite o título real; o original só muda ao salvar.';
+  $('title-warning').textContent = 'Escolha uma sugestão ou digite o nome do jogo. O título só muda quando você salvar.';
   previewCover();
   renderEvidence();
   $('use-pdf-cover').hidden = !originalPdfCover;
@@ -1168,10 +1182,11 @@ function renderRegistrationPdfs() {
   $('registration-pdf-permission').hidden = state.session.canEdit;
   const list = $('additional-pdfs');
   list.replaceChildren();
+  if (additionalFiles.length) list.append(node('small', 'document-type-help', 'Mantenha guias e traduções como complemento. Escolha Expansão apenas para regras de uma expansão.'));
   for (const item of additionalFiles) {
     const row = node('div', 'registration-pdf-row');
     row.dataset.registrationDocument = item.id;
-    row.append(node('small', null, `${item.file.name} · ${formatBytes(item.file.size)}${item.manual ? ` · ${item.manual.pages} páginas` : ' · Não preparado'}`));
+    row.append(node('small', null, `${item.file.name} · ${formatBytes(item.file.size)}${item.manual ? ` · ${item.manual.pages} ${item.manual.pages === 1 ? 'página' : 'páginas'}` : ' · Não preparado'}`));
     const label = node('label', null, 'Nome do documento'),
       name = node('input');
     name.type = 'text';
@@ -1613,7 +1628,14 @@ $('game-form').onsubmit = async (event) => {
     $('upload-progress').hidden = repository.mode !== 'firebase';
     $('upload-progress').value = 0;
     $('upload-status').textContent = 'Salvando seu jogo…';
-    const result = await repository.saveGame(record, {
+    // Uma falha em um complemento não invalida a ficha já gravada.
+    const registrationKey = JSON.stringify([record.id, normalized]);
+    const retryFiles = savedRegistration === registrationKey && !manualBlob && !draftCoverBlob;
+    if (savedRegistration && additionalFiles.length && state.session.driveIssue?.code === 'drive/unavailable') {
+      $('upload-status').textContent = 'Verificando a conexão com o Drive…';
+      await repository.retryDrive();
+    }
+    const result = retryFiles ? { game: await repository.latestGame(draft) } : await repository.saveGame(record, {
       manualBlob: registrationBlob,
       coverBlob: draftCoverBlob,
       onProgress: (percent) => {
@@ -1621,6 +1643,7 @@ $('game-form').onsubmit = async (event) => {
         $('upload-status').textContent = `Enviando manual: ${percent}%`;
       },
     });
+    savedRegistration = registrationKey;
     if (registrationOcr?.hash === record.manual.sha256 && registrationOcr.pages.size) {
       const game = result.game || record;
       const key = indexCacheKey(APP_CONFIG.firebase?.projectId || 'local', repository.session.user?.uid, game);
@@ -1661,7 +1684,7 @@ $('game-form').onsubmit = async (event) => {
       if (additionalFiles.length) {
         draft = await repository.latestGame(savedGame);
         gameSteps.go(1, false);
-        throw new Error('O jogo foi salvo, mas alguns PDFs não foram enviados. Confira os arquivos indicados e tente salvar novamente; os já enviados serão preservados.');
+        throw new Error('O jogo foi salvo, mas alguns PDFs não foram enviados. Confira os arquivos indicados e salve novamente. Os PDFs já enviados serão mantidos.');
       }
     }
     savedGame = await repository.latestGame(savedGame);
@@ -1754,9 +1777,9 @@ function selectManagement(section) {
     const game = state.selected;
     const sheet = node('dl', 'management-facts');
     const missing = [];
-    function fact(label, value) {
+    function fact(label, value, className = '') {
       if (emptyValue(value)) return missing.push(label);
-      const row = node('div');
+      const row = node('div', className);
       row.append(node('dt', '', label), node('dd', '', Array.isArray(value) ? value.join(', ') : String(value)));
       sheet.append(row);
     }
@@ -1775,8 +1798,7 @@ function selectManagement(section) {
     fact('Idioma do manual', { 'pt-BR': 'Português', pt: 'Português', en: 'Inglês', fr: 'Francês', es: 'Espanhol' }[game.language]);
     for (const key of ['edition', 'gameType', 'tags', 'mechanics']) fact(fieldLabels[key], game[key]);
     if (game.title !== displayTitle(game)) fact('Nome', game.title);
-    fact('Sobre o jogo', game.description);
-    if (game.description) sheet.lastElementChild.className = 'fact-description';
+    fact('Sobre o jogo', game.description, 'fact-description');
     const saved = $('saved-game-information');
     saved.replaceChildren(sheet);
     if (missing.length) {
@@ -1905,7 +1927,7 @@ function updateSession(session) {
     ? [
         session.cacheError,
         session.storageStatus?.error,
-        session.storageStatus && !(session.storageStatus.fileProtocol >= 2) ? 'O Worker conectado não informa suporte à preparação de múltiplos documentos. É necessário atualizar o backend e as regras, após autorização.' : '',
+        session.storageStatus && !(session.storageStatus.fileProtocol >= 2) ? 'O servidor precisa ser atualizado para preparar vários PDFs por jogo.' : '',
       ]
         .filter(Boolean)
         .join(' ')
@@ -1995,7 +2017,7 @@ window.addEventListener('pagehide', () => {
   $('games-grid').replaceChildren();
 });
 window.addEventListener('beforeunload', (event) => {
-  if (!state.busy && !state.importing) return;
+  if (!state.busy && !state.importing && !knowledgePanel?.isBusy() && !documentPanel?.isBusy()) return;
   event.preventDefault();
   event.returnValue = '';
 });

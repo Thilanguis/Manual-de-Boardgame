@@ -1,5 +1,6 @@
+import { confirmAction } from './confirmation.js';
 import { MAX_PDF_BYTES } from './pdf-limits.js';
-import { DOCUMENT_TYPES, gameDocuments, primaryDocumentId, documentName } from './documents.js';
+import { DOCUMENT_TYPES, gameDocuments, primaryDocumentId, documentName, expansionLabel } from './documents.js';
 import { inspectPdf } from './pdf.js';
 import { PREPARATION_LABELS } from './preparation-queue.js';
 import { createDocumentOrder } from './document-order.js';
@@ -123,6 +124,12 @@ export function createDocumentPanel({ root, readRoot, repository, queue, openMan
     root.className = 'document-list';
     const documents = gameDocuments(game),
       blocked = queue.blockedReason?.() || '';
+    const expansionCount = expansionLabel(game);
+    const badge = document.getElementById('detail-expansions');
+    if (badge) {
+      badge.hidden = !expansionCount;
+      badge.textContent = expansionCount;
+    }
     if (repository.session.isOwner && documents.length > 1) ordering.mount();
     for (const doc of documents) {
       const principal = doc.id === primaryDocumentId(game);
@@ -130,6 +137,7 @@ export function createDocumentPanel({ root, readRoot, repository, queue, openMan
       const row = el('div');
       row.className = 'document-reading-row';
       row.dataset.readDocumentId = doc.id;
+      row.dataset.kind = doc.documentType;
       const info = el('div');
       info.className = 'document-reading-info';
       const title = el('strong', name);
@@ -264,13 +272,24 @@ export function createDocumentPanel({ root, readRoot, repository, queue, openMan
         replace.type = 'file';
         replace.accept = 'application/pdf';
         replace.setAttribute('aria-label', `Substituir ${doc.name}`);
-        replace.onchange = () =>
-          void run(async () => {
-            const file = replace.files[0];
-            if (!file || !confirm('Substituir este PDF? As referências desta versão precisarão de revisão.')) return;
+        replace.onchange = async () => {
+          const file = replace.files[0];
+          replace.value = '';
+          if (!file || busy) return;
+          const token = sequence;
+          const accepted = await confirmAction({
+            title: 'Substituir PDF?',
+            files: { 'PDF atual': doc.manual.name || doc.name, 'Novo PDF': file.name },
+            message: 'O Acervo vai preparar a busca e o guia de regras para o novo arquivo. Os demais PDFs serão mantidos.',
+            accept: 'Substituir PDF',
+          });
+          if (!accepted || token !== sequence || !repository.session.canEdit) return;
+          await run(async () => {
             const info = await inspectPdf(file, { maxBytes: MAX_PDF_BYTES, signal: controller.signal });
+            if (token !== sequence || !repository.session.canEdit) return;
             await saved(await repository.saveDocument(game, { ...doc, expectedSourceHash: doc.manual.sha256, manual: info.manual, language: info.language }, file), true);
           });
+        };
         replace.hidden = true;
         const replaceButton = el('button', 'Substituir PDF');
         replaceButton.type = 'button';
@@ -289,12 +308,27 @@ export function createDocumentPanel({ root, readRoot, repository, queue, openMan
         resume.hidden = !!blocked || !job || !['paused', 'attention', 'partial'].includes(job.state);
         preparation.append(pause, resume);
         if (job) settings.append(preparation);
-        if (repository.session.canDelete && gameDocuments(game).length > 1 && doc.id !== primaryDocumentId(game))
-          actions.append(
-            button('Remover PDF', async () => {
-              if (confirm(`Remover “${doc.name}”? Os demais documentos serão mantidos.`)) await saved(await repository.removeDocument(game, doc.id));
-            }),
-          );
+        if (repository.session.canDelete && gameDocuments(game).length > 1 && doc.id !== primaryDocumentId(game)) {
+          const remove = el('button', 'Remover PDF');
+          remove.type = 'button';
+          remove.className = 'button secondary small';
+          remove.disabled = busy;
+          remove.onclick = async () => {
+            const token = sequence;
+            const accepted = await confirmAction({
+              title: 'Remover PDF?',
+              message: 'O arquivo “' + doc.name + '” será removido deste jogo. Os demais PDFs serão mantidos.',
+              accept: 'Remover PDF',
+            });
+            if (!accepted || token !== sequence || !repository.session.canDelete) return;
+            await run(async () => {
+              const current = gameDocuments(game).find((item) => item.id === doc.id);
+              if (!current || current.manual.sha256 !== doc.manual.sha256 || doc.id === primaryDocumentId(game)) throw new Error('A lista de PDFs mudou. Confira os arquivos antes de remover.');
+              await saved(await repository.removeDocument(game, doc.id));
+            });
+          };
+          actions.append(remove);
+        }
       } else if (job) row.append(preparation);
       root.append(row);
     }
@@ -313,7 +347,30 @@ export function createDocumentPanel({ root, readRoot, repository, queue, openMan
       input.hidden = true;
       input.setAttribute('aria-label', 'Adicionar PDFs');
       label.onclick = () => input.click();
-      heading.after(label, input);
+      const actions = el('div');
+      actions.className = 'add-documents';
+      const expansion = el('button', 'Adicionar expansão');
+      expansion.type = 'button';
+      expansion.className = 'button secondary small';
+      expansion.disabled = busy;
+      expansion.onclick = () => {
+        const picker = el('input');
+        picker.type = 'file';
+        picker.accept = input.accept;
+        picker.multiple = true;
+        const target = game;
+        const token = sequence;
+        picker.onchange = () => {
+          if (token !== sequence || !repository.session.canEdit) return;
+          const files = Array.from(picker.files);
+          void run(() => addFiles(target, files, { types: files.map(() => 'expansao') }));
+        };
+        picker.click();
+      };
+      actions.append(label, input, expansion);
+      const help = el('small', 'Use “Adicionar PDFs” para guias, cartas e traduções. Cada PDF adicionado como expansão terá uma consulta separada.');
+      help.className = 'document-type-help';
+      heading.after(actions, help);
     }
     if (repository.session.canDelete && pendingRemovals.length) {
       const pending = el('details');

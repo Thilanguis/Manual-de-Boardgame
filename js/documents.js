@@ -42,3 +42,9 @@ export function withoutDocument(game, id) {
   );
   return { ...game, documents, documentChanges: [], primaryDocumentId: primaryDocumentId(game) };
 }
+
+export function expansionLabel(game) {
+  const count = gameDocuments(game).filter((doc) => doc.documentType === 'expansao').length;
+  if (!count && /^expansão(?:\s|$)/i.test(game?.gameType || '')) return 'Expansão';
+  return count ? count + (count === 1 ? ' expansão' : ' expansões') : '';
+}

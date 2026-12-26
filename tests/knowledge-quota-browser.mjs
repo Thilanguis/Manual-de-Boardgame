@@ -36,6 +36,9 @@ try {
     const page = await context.newPage();
     page.on('dialog', (dialog) => dialog.accept());
     await page.goto(`${process.env.ACERVO_TEST_URL || 'http://127.0.0.1:4186'}/__quota-fixture`);
+    await page.evaluate((fixture) => {
+      window.reviewFixture = fixture;
+    }, knowledge);
     await page.evaluate(async () => {
       const { createKnowledgePanel } = await import('/js/knowledge-panel.js');
       const { createDriveStorage } = await import('/js/drive-storage.js');
@@ -46,7 +49,15 @@ try {
       );
       const panel = createKnowledgePanel({
         root: document.querySelector('#knowledge'),
-        repository: { session: { canEdit: true, canRead: true }, getKnowledge: (game) => storage.knowledge(game), generateKnowledge: (game) => storage.knowledge(game, { force: true }) },
+        repository: {
+          reviewKnowledge: () =>
+            new Promise((resolve) => {
+              window.finishReview = () => resolve({ status: 'ready', knowledge: window.reviewFixture });
+            }),
+          session: { canEdit: true, canRead: true },
+          getKnowledge: (game) => storage.knowledge(game),
+          generateKnowledge: (game) => storage.knowledge(game, { force: true }),
+        },
         onNotice: (text) => {
           window.notice = text;
         },
@@ -63,6 +74,7 @@ try {
       assert.equal(await page.getByRole('button', { name: 'Analisar PDFs com IA' }).isDisabled(), false);
     }
     await page.getByRole('button', { name: 'Analisar PDFs com IA' }).click();
+    await page.locator('#action-confirmation .primary').click();
     await page.waitForFunction(
       (text) => document.querySelector('.knowledge-status')?.textContent === text && !document.querySelector('.management-analysis button')?.disabled,
       reason === 'provider' ? message : 'O limite interno do Acervo foi removido. Solicite uma nova análise para completar as informações. O conhecimento salvo foi preservado.',
@@ -72,6 +84,21 @@ try {
     assert.equal(await page.locator('textarea').inputValue(), 'Conteúdo já revisado e salvo.');
     if (reason !== 'provider') assert.doesNotMatch(await page.locator('#knowledge').textContent(), /Nova tentativa disponível em|5 gerações/);
     assert.doesNotMatch(await page.locator('#knowledge').textContent(), /Drive não respondeu/);
+    if (reason === 'provider') {
+      await page.locator('.knowledge-details > summary').click();
+      await page.locator('.knowledge-section > summary').click();
+      const field = page.locator('textarea');
+      await field.fill('Primeira alteração');
+      await page.getByRole('button', { name: 'Analisar PDFs com IA' }).click();
+      await page.getByRole('button', { name: 'Cancelar' }).click();
+      assert.equal(generations, 1);
+      assert.equal(await field.inputValue(), 'Primeira alteração');
+      await page.getByRole('button', { name: 'Salvar correção' }).click();
+      await field.fill('Segunda alteração');
+      await page.evaluate(() => window.finishReview());
+      await page.locator('.knowledge-details:not([open])').waitFor();
+      assert.equal(await field.inputValue(), 'Segunda alteração');
+    }
     await context.close();
   }
   console.log('Chrome: bloqueios internos legados liberados; cota do provedor preservada; nenhuma repetição automática e texto salvo intacto.');

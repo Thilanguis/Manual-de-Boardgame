@@ -54,7 +54,7 @@ context.on('page', (p) => p.on('pageerror', (e) => errors.push(e.message)));
 await context.route('**/config/app-config.js', (r) =>
   r.fulfill({
     contentType: 'text/javascript',
-    body: `export const APP_CONFIG=${JSON.stringify({ firebase: { apiKey: 'fixture', authDomain: 'demo-acervo.firebaseapp.com', projectId: project, appId: '1:000:web:test' }, emulators: { auth: 'http://127.0.0.1:9099', host: '127.0.0.1', port: 8080 }, fileStorage: { apiBase: backend.apiBase }, enableGoogleLogin: false, maxPdfBytes: 209715200 })};`,
+    body: `export const APP_CONFIG=${JSON.stringify({ firebase: { apiKey: 'fixture', authDomain: 'demo-acervo.firebaseapp.com', projectId: project, appId: '1:000:web:test' }, sdkBase: '/__dev/sdk', emulators: { auth: 'http://127.0.0.1:9099', host: '127.0.0.1', port: 8080 }, fileStorage: { apiBase: backend.apiBase }, enableGoogleLogin: false, maxPdfBytes: 209715200 })};`,
   }),
 );
 // Preparação automática real: OCR não é necessário nesta fixture com texto nativo.
@@ -82,7 +82,7 @@ async function records() {
 async function api(p, id, input) {
   return p.evaluate(
     async ({ url, input }) => {
-      const sdk = await import('https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js');
+      const sdk = await import('/__dev/sdk/firebase-auth.js');
       const token = await sdk.getAuth().currentUser?.getIdToken();
       const response = await fetch(url, { method: input ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + token, ...(input ? { 'Content-Type': 'application/json' } : {}) }, body: input ? JSON.stringify(input) : undefined });
       return { status: response.status, data: await response.json() };
@@ -225,6 +225,7 @@ try {
     (r) => r.data.knowledge.sections[1].text === 'Segunda correção ainda não salva.',
   );
   await page.getByRole('button', { name: 'Analisar PDFs com IA', exact: true }).click();
+  await page.locator('#action-confirmation .primary').click();
   await eventually(
     () => api(page, game.id),
     (r) => r.data.status === 'ready',
