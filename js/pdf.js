@@ -54,7 +54,7 @@ export async function loadPdf(blob, { signal } = {}) {
     signal?.removeEventListener('abort', abort);
   }
 }
-export async function loadRemotePdf(source, { signal } = {}) {
+export async function loadRemotePdf(source, { signal, onProgress } = {}) {
   const control = new AbortController();
   const combined = AbortSignal.any([control.signal, ...[source.signal, signal].filter(Boolean)]);
   combined.throwIfAborted();
@@ -70,7 +70,8 @@ export async function loadRemotePdf(source, { signal } = {}) {
     }
     source.onSuccess?.();
     const limit = MAX_PDF_READ_BYTES;
-    if (Number(response.headers.get('Content-Length')) > limit) throw new Error('Arquivo maior que o permitido.');
+    const total = Number(response.headers.get('Content-Length'));
+    if (total > limit) throw new Error('Arquivo maior que o permitido.');
     if (!response.body) throw new Error('O manual não foi recebido.');
     let received = 0;
     const bounded = response.body.pipeThrough(
@@ -78,6 +79,7 @@ export async function loadRemotePdf(source, { signal } = {}) {
         transform(chunk, target) {
           received += chunk.byteLength;
           if (received > limit) throw new Error('Arquivo maior que o permitido.');
+          onProgress?.(received, total);
           target.enqueue(chunk);
         },
       }),

@@ -2,6 +2,7 @@ import { roleLabel, statusLabel, OWNER_UID } from './permissions.js';
 
 export function createAccountPanel({ root, getRepository, getSession, openDialog, closeDialog, onNotice, onError, googleEnabled = true }) {
   const $ = (id) => root.querySelector('#' + id);
+  const invited = location.hash === '#convite';
   let busy = false,
     view = 'login';
   function setView(next = 'login', focus = true) {
@@ -9,12 +10,16 @@ export function createAccountPanel({ root, getRepository, getSession, openDialog
     const signedIn = !!getSession().user;
     const fromEmail = $('login-form').elements.email.value;
     for (const name of ['login', 'register', 'recovery']) $(`${name}-form`).hidden = signedIn || name !== next;
-    $('google-login').hidden = signedIn || next !== 'login' || !googleEnabled;
+    $('google-login').hidden = signedIn || next === 'recovery' || !googleEnabled;
+    $('registration-note').hidden = signedIn || next !== 'register';
     $('session-info').hidden = !signedIn;
-    $('login-title').textContent = signedIn ? 'Minha conta' : { login: 'Entre no Acervo', register: 'Crie sua conta grátis', recovery: 'Recupere sua senha' }[next];
-    $('login-eyebrow').textContent = signedIn ? 'SEU PERFIL' : 'SUA PRÓXIMA PARTIDA COMEÇA AQUI';
+    $('login-title').textContent = signedIn ? 'Minha conta' : { login: 'Entre no Acervo', register: invited ? 'Você recebeu um convite' : 'Crie sua conta', recovery: 'Recupere sua senha' }[next];
+    $('login-eyebrow').textContent = signedIn ? 'SEU PERFIL' : 'ACERVO';
     if (next === 'recovery' && !$('recovery-form').elements.email.value) $('recovery-form').elements.email.value = fromEmail;
-    if (focus && !signedIn) $(`${next}-form`).querySelector('input')?.focus();
+    if (focus && !signedIn) {
+      root.scrollTop = 0;
+      ($('google-login').hidden ? $(next + '-form').querySelector('input') : $('google-login-button')).focus({ preventScroll: true });
+    }
   }
   function render() {
     setView(view, false);
@@ -94,7 +99,7 @@ export function createAccountPanel({ root, getRepository, getSession, openDialog
       await getRepository().register(data.get('name'), data.get('email'), data.get('password'));
       event.target.reset();
       closeDialog(root.id);
-      onNotice('Conta criada! Aguarde a aprovação do proprietário.');
+      onNotice('Conta criada! Aguarde a aprovação do cadastro.');
     });
   };
   $('recovery-form').onsubmit = (event) => {
@@ -146,11 +151,11 @@ export function createAccountPanel({ root, getRepository, getSession, openDialog
     render,
     isBusy: () => busy,
     open() {
-      view = 'login';
+      view = invited && !getSession().user ? 'register' : 'login';
       for (const id of ['login-error', 'register-error', 'recovery-message', 'google-login-error']) $(id).hidden = true;
       render();
       openDialog(root.id);
-      if (!getSession().user) $('login-form').elements.email.focus();
+      if (!getSession().user) setView(view);
     },
   };
 }

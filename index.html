@@ -194,12 +194,6 @@
           </label>
           <div class="select-filters">
             <label>
-              <span class="sr-only">Quantidade de jogadores</span>
-              <select id="players-filter" data-library-facet="players" data-placeholder="Todos os jogadores">
-                <option value="">Todos os jogadores</option>
-              </select>
-            </label>
-            <label>
               <span class="sr-only">Ordenar biblioteca</span>
               <select id="sort">
                 <option value="recent">Adicionados recentemente</option>
@@ -209,47 +203,6 @@
             </label>
           </div>
         </div>
-        <details class="library-filters" id="library-filters">
-          <summary>
-            Filtrar biblioteca
-            <span id="library-filter-count"></span>
-          </summary>
-          <div class="library-filters-grid">
-            <label>
-              Tipo de jogo
-              <select data-library-facet="gameType" data-placeholder="Todos os tipos">
-                <option value="">Todos os tipos</option>
-              </select>
-            </label>
-            <label>
-              Categorias e temas
-              <select data-library-facet="category" data-placeholder="Todas as categorias">
-                <option value="">Todas as categorias</option>
-              </select>
-            </label>
-            <label>
-              Mecânicas
-              <select data-library-facet="mechanic" data-placeholder="Todas as mecânicas">
-                <option value="">Todas as mecânicas</option>
-              </select>
-            </label>
-            <label>
-              Duração
-              <select data-library-facet="duration" data-placeholder="Qualquer duração">
-                <option value="">Qualquer duração</option>
-              </select>
-            </label>
-            <label>
-              Idade recomendada
-              <select data-library-facet="age" data-placeholder="Qualquer idade">
-                <option value="">Qualquer idade</option>
-              </select>
-            </label>
-          </div>
-          <p class="label-hint">As opções mostram quantos jogos combinam com os outros filtros. Duração considera o tempo máximo; idade considera a recomendação até o limite escolhido. Dados não informados ficam fora dessas seleções.</p>
-          <button type="button" class="text-button" data-clear-library-filters hidden>Limpar filtros</button>
-        </details>
-        <div id="library-active-filters" class="library-active-filters" role="group" aria-label="Filtros ativos" hidden></div>
         <div class="filter-chips" role="group" aria-label="Filtrar jogos">
           <button class="chip active" data-filter="all" aria-pressed="true">Todos os jogos</button>
           <button class="chip" data-filter="favorites" aria-pressed="false">
@@ -262,7 +215,22 @@
             <svg><use href="#i-clock" /></svg>
             Até 30 min
           </button>
+          <button class="chip" data-filter="coop" hidden>Cooperativo</button>
+          <button class="chip" data-filter="strategy" hidden>Estratégia</button>
+          <button class="chip" id="more-filters" aria-haspopup="dialog" aria-controls="library-filters">+ Filtros</button>
         </div>
+        <div id="library-active-filters" class="library-active-filters" role="group" aria-label="Filtros ativos" hidden></div>
+        <dialog id="library-filters" aria-labelledby="filters-title">
+          <header>
+            <h2 id="filters-title">Filtros</h2>
+            <button class="icon-button" data-close="library-filters" aria-label="Fechar filtros"><svg><use href="#i-close" /></svg></button>
+          </header>
+          <div id="filter-groups"></div>
+          <footer>
+            <button class="text-button" data-clear-library-filters>Limpar tudo</button>
+            <button class="button primary" data-close="library-filters" id="filter-results" aria-live="polite"></button>
+          </footer>
+        </dialog>
         <p id="library-loading" class="library-loading" role="status">Carregando sua biblioteca…</p>
         <div id="title-repairs" class="library-maintenance" hidden></div>
         <div class="games-grid" id="games-grid" aria-live="polite"></div>
@@ -730,8 +698,13 @@
           <svg><use href="#i-close" /></svg>
         </button>
       </div>
+      <p id="registration-note" hidden>Depois do cadastro, aguarde a aprovação para acessar a biblioteca.</p>
+      <div id="google-login" class="dialog-body google-alternative" hidden>
+        <button class="button secondary full" id="google-login-button">Continuar com Google</button>
+        <p id="google-login-error" class="inline-error" role="alert" hidden></p>
+        <div class="auth-divider"><span>ou use seu e-mail</span></div>
+      </div>
       <form id="login-form" class="dialog-body auth-form" method="dialog">
-        <p>Seus jogos e seu acesso em um só lugar. Entre para acessar seus manuais.</p>
         <label>
           E-mail
           <input name="email" type="email" autocomplete="username" required placeholder="voce@exemplo.com" />
@@ -745,17 +718,10 @@
         <p id="login-error" class="inline-error" role="alert" hidden></p>
         <div class="signup-callout">
           <span>Ainda não tem uma conta?</span>
-          <button type="button" class="button secondary full" data-auth-view="register">Criar conta grátis</button>
+          <button type="button" class="button secondary full" data-auth-view="register">Criar conta</button>
         </div>
       </form>
-      <div id="google-login" class="dialog-body google-alternative">
-        <div class="auth-divider"><span>ou, se preferir</span></div>
-        <button class="button secondary full" id="google-login-button">Entrar com Google</button>
-        <p>Opcional. Você também pode usar somente e-mail e senha.</p>
-        <p id="google-login-error" class="inline-error" role="alert" hidden></p>
-      </div>
       <form id="register-form" class="dialog-body auth-form" method="dialog" hidden>
-        <p>Use seu e-mail e escolha uma senha. Sua conta aguardará aprovação; o acesso será liberado pelo proprietário.</p>
         <label>
           Seu nome
           <input name="name" autocomplete="name" maxlength="100" required />
@@ -773,7 +739,7 @@
           Confirme a senha
           <input name="confirmation" type="password" autocomplete="new-password" minlength="8" required />
         </label>
-        <button class="button primary full" id="register-submit">Criar conta grátis</button>
+        <button class="button primary full" id="register-submit">Criar conta</button>
         <p id="register-error" class="inline-error" role="alert" hidden></p>
         <button type="button" class="text-button" data-auth-view="login">Já tenho uma conta · Entrar</button>
       </form>
@@ -866,7 +832,17 @@
         </nav>
         <p id="admin-error" class="inline-error" role="alert" hidden></p>
         <section data-admin-section="requests">
-          <p class="muted-text">Aprove ou recuse os novos cadastros.</p>
+          <div class="invite-box">
+            <h3>Convidar pessoas</h3>
+            <p>Envie o link de cadastro. Cada pessoa precisa de aprovação para acessar a biblioteca.</p>
+            <div class="invite-actions">
+              <input type="text" id="invite-link" aria-label="Link de convite" readonly />
+              <button class="button primary small" id="copy-invite">Copiar link</button>
+              <button class="button secondary small" id="share-invite" hidden>Compartilhar</button>
+            </div>
+            <p id="invite-feedback" role="status" hidden></p>
+          </div>
+          <h3>Aguardando aprovação</h3>
           <div id="pending-users" class="people-list"></div>
         </section>
         <section data-admin-section="people" hidden>
@@ -883,16 +859,15 @@
         <section data-admin-section="settings" hidden>
           <label class="check-row">
             <input id="library-public" type="checkbox" />
-            Disponibilizar todo o catálogo para contas aprovadas
+            Liberar todos os jogos para contas aprovadas
           </label>
-          <p class="muted-text">O acesso sempre exige aprovação. Ao desmarcar, disponibilize cada jogo individualmente.</p>
+          <p class="muted-text">Desmarque para escolher quais jogos ficam disponíveis.</p>
           <button class="button primary" id="save-library-settings">Salvar configuração</button>
           <details class="storage-status" id="admin-health-disclosure">
             <summary>Conexão e diagnóstico</summary>
             <p id="admin-storage-status"></p>
             <div id="admin-health"></div>
             <a href="https://drive.google.com/drive/folders/1XUgXOYRigMaYuNMbFVcjDp6obEp4r7wR" target="_blank" rel="noopener noreferrer">Abrir pasta PDFs ↗</a>
-            <p class="muted-text">A autorização do Drive é feita pelo proprietário no assistente local. Credenciais privadas não são cadastradas no site.</p>
             <a href="https://github.com/Thilanguis/Manual-de-Boardgame/blob/main/docs/GOOGLE-DRIVE-CLOUDFLARE.md" target="_blank" rel="noopener noreferrer">Configurar conexão segura ↗</a>
           </details>
         </section>

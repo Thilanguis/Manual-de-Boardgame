@@ -54,6 +54,14 @@ try {
       { bytes, blankBytes },
     );
     await page.waitForSelector('#pdf-page[data-rendered]');
+    assert.ok(await page.evaluate(() => {
+      const canvas = document.getElementById('pdf-canvas');
+      document.getElementById('zoom-in').click();
+      return canvas.isConnected && canvas.width > 0 && canvas.getBoundingClientRect().width > 0;
+    }), 'O zoom preserva a página anterior até terminar a nova imagem');
+    await page.waitForSelector('#pdf-page[data-rendered]');
+    await page.locator('#zoom-fit').click();
+    await page.waitForSelector('#pdf-page[data-rendered]');
     const stage = page.locator('#reader-stage');
     const bounds = await stage.boundingBox();
     const x = Math.round(width / 2),

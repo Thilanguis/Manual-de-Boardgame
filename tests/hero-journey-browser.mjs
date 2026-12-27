@@ -54,7 +54,7 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.game-card').length === 20);
   await page.locator('#search').fill('Jogo');
   await page.locator('#sort').selectOption('az');
-  await page.locator('#players-filter').selectOption('2');
+  await page.locator('[data-filter=two]').click();
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const source = page.locator('.card-main').last();
@@ -86,7 +86,7 @@ try {
     );
     assert.equal(await page.locator('#search').inputValue(), 'Jogo');
     assert.equal(await page.locator('#sort').inputValue(), 'az');
-    assert.equal(await page.locator('#players-filter').inputValue(), '2');
+    assert.equal(await page.locator('[data-filter=two]').getAttribute('aria-pressed'), 'true');
   }
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const source = page.locator('.card-main').last();

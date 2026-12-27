@@ -1952,8 +1952,18 @@ dialog.reader {
   color: #c5c0cf;
   margin: 0 0 8px;
 }
-.pdf-page:not([data-rendered]) {
-  background: #dedce2;
+.pdf-page:not([data-painted]) {
+  background: #222229;
+}
+.pdf-page:not([data-painted]):not([data-failed])::before {
+  content: 'Carregando página…';
+  display: block;
+  position: sticky;
+  top: 36px;
+  padding: 32px 12px;
+  color: #d2cdda;
+  text-align: center;
+  font-size: 14px;
 }
 .reader-search {
   display: flex;
@@ -2041,8 +2051,11 @@ dialog.reader {
 }
 .pdf-page canvas {
   display: block;
+  width: 100%;
+  height: 100%;
   max-width: none;
 }
+.pdf-page:not([data-painted]) canvas { display: none; }
 .reader-stage > p {
   color: #c5b6c4;
   font-size: 13px;

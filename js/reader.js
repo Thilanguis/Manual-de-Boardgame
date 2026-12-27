@@ -54,10 +54,13 @@ export function createReader({ repository, getProgress, saveProgress, onError })
     clearTimeout(progressTimer);
     if (game && pdf) saveProgress(progressKey(), { page: pageNumber, total: pdf.numPages, lastRead: Date.now() });
   }
-  function release(entry) {
+  function release(entry, keepImage = false) {
     entry.task?.cancel();
     entry.textTask?.cancel();
-    entry.canvas.width = entry.canvas.height = 0;
+    if (!keepImage) {
+      entry.canvas.width = entry.canvas.height = 0;
+      entry.page.removeAttribute('data-painted');
+    }
     entry.layer.replaceChildren();
     entry.textLayer = null;
     entry.ready = false;
@@ -93,10 +96,13 @@ export function createReader({ repository, getProgress, saveProgress, onError })
       CSS.highlights.set('pdf-search-current', new Highlight(...current));
     }
   }
-  function sizeEntry(entry) {
+  let layoutWidth;
+  function availableWidth() {
     const padding = getComputedStyle(stage);
-    const width = Math.max(1, Math.min(1100, stage.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight)));
-    entry.scale = (width / entry.base.width) * zoom;
+    return Math.max(1, Math.min(1100, stage.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight)));
+  }
+  function sizeEntry(entry) {
+    entry.scale = (layoutWidth / entry.base.width) * zoom;
     entry.page.style.width = `${entry.base.width * entry.scale}px`;
     entry.page.style.height = `${entry.base.height * entry.scale}px`;
     entry.shell.style.width = `${entry.base.width * entry.scale}px`;
@@ -117,8 +123,9 @@ export function createReader({ repository, getProgress, saveProgress, onError })
     pumping = token;
     try {
       while (token === generation && source === pdf) {
-        const entry = entries.filter((item) => item.wanted && !item.ready && !item.failed).sort((a, b) => Math.abs(a.number - pageNumber) - Math.abs(b.number - pageNumber))[0];
+        const entry = entries.filter((item) => item.wanted && !item.ready && !item.failed).sort((a, b) => Number(b.visible) - Number(a.visible) || Math.abs(a.number - pageNumber) - Math.abs(b.number - pageNumber))[0];
         if (!entry) break;
+        let buffer;
         try {
           const page = await source.getPage(entry.number);
           if (token !== generation) break;
@@ -129,16 +136,21 @@ export function createReader({ repository, getProgress, saveProgress, onError })
           const viewport = page.getViewport({ scale: entry.scale });
           // Até ~24 MB por canvas; apenas páginas visíveis e vizinhas têm pixels alocados.
           const dpi = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(6_000_000 / (viewport.width * viewport.height)));
-          entry.canvas.width = Math.ceil(viewport.width * dpi);
-          entry.canvas.height = Math.ceil(viewport.height * dpi);
-          entry.canvas.style.width = `${viewport.width}px`;
-          entry.canvas.style.height = `${viewport.height}px`;
+          // Preserve a imagem anterior até a nova resolução estar completa.
+          buffer = entry.canvas.cloneNode(false);
+          buffer.width = Math.ceil(viewport.width * dpi);
+          buffer.height = Math.ceil(viewport.height * dpi);
           entry.page.style.setProperty('--scale-factor', entry.scale);
           entry.page.style.setProperty('--total-scale-factor', entry.scale);
           entry.page.style.setProperty('--user-unit', page.userUnit || 1);
-          entry.task = page.render({ canvasContext: entry.canvas.getContext('2d'), viewport, transform: dpi === 1 ? null : [dpi, 0, 0, dpi, 0, 0], background: '#ffffff' });
+          entry.task = page.render({ canvasContext: buffer.getContext('2d'), viewport, transform: dpi === 1 ? null : [dpi, 0, 0, dpi, 0, 0], background: '#ffffff' });
           await entry.task.promise;
           if (token !== generation || !entry.wanted) continue;
+          entry.canvas.replaceWith(buffer);
+          entry.canvas.width = entry.canvas.height = 0;
+          entry.canvas = buffer;
+          buffer = null;
+          entry.page.dataset.painted = 'true';
           const pdfjs = await pdfLibrary();
           if (token !== generation || !entry.wanted) continue;
           entry.textTask = entry.textLayer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: entry.layer, viewport });
@@ -151,12 +163,14 @@ export function createReader({ repository, getProgress, saveProgress, onError })
         } catch (error) {
           if (!['RenderingCancelledException', 'AbortException', 'AbortError'].includes(error.name) && token === generation && entry.wanted) {
             entry.failed = true;
+            entry.page.dataset.failed = 'true';
             entry.label.textContent = `Página ${entry.number} · não foi possível exibir. Reabra o manual para tentar novamente.`;
             onError(error);
           }
         } finally {
+          if (buffer) buffer.width = buffer.height = 0;
           entry.task = entry.textTask = null;
-          if (!entry.wanted || token !== generation) release(entry);
+          if (!entry.wanted) release(entry);
         }
       }
     } finally {
@@ -174,7 +188,8 @@ export function createReader({ repository, getProgress, saveProgress, onError })
     let current;
     for (const entry of entries) {
       const rect = entry.shell.getBoundingClientRect();
-      if (rect.bottom > bounds.top && rect.top < bounds.bottom) visible.push(entry);
+      entry.visible = rect.bottom > bounds.top && rect.top < bounds.bottom;
+      if (entry.visible) visible.push(entry);
       if (rect.top <= marker && rect.bottom > marker) current = entry;
     }
     current ||= visible[0];
@@ -198,9 +213,14 @@ export function createReader({ repository, getProgress, saveProgress, onError })
     const old = entries[pageNumber - 1],
       fraction = Math.max(0, (stage.scrollTop - old.shell.offsetTop) / old.shell.offsetHeight);
     ++generation;
+    layoutWidth = availableWidth();
     for (const entry of entries) {
-      release(entry);
+      release(entry, true);
       entry.failed = false;
+      if (entry.page.dataset.failed) {
+        delete entry.page.dataset.failed;
+        entry.label.textContent = 'Página ' + entry.number;
+      }
       sizeEntry(entry);
     }
     if (anchor) {
@@ -370,6 +390,7 @@ export function createReader({ repository, getProgress, saveProgress, onError })
   const setZoom = (next, anchor) => {
     if (!entries.length) return;
     const rect = stage.getBoundingClientRect();
+    if (zoom === clampZoom(next)) return;
     zoom = clampZoom(next);
     requestRender(anchor || anchorAt(rect.left + stage.clientWidth / 2, rect.top + stage.clientHeight / 2));
   };
@@ -504,7 +525,10 @@ export function createReader({ repository, getProgress, saveProgress, onError })
   );
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
-    if (!reader.hidden) resizeTimer = setTimeout(requestRender, 180);
+    if (!reader.hidden) resizeTimer = setTimeout(() => {
+      if (layoutWidth === availableWidth()) refreshVisible();
+      else requestRender();
+    }, 180);
   });
   const api = {
     close,
@@ -565,18 +589,31 @@ export function createReader({ repository, getProgress, saveProgress, onError })
       controls();
       el('reader-close').focus();
       try {
+        // Carregue o motor em paralelo à autenticação e ao download.
+        void pdfLibrary().catch(() => {});
+        let lastUpdate = 0;
+        const onProgress = (received, total) => {
+          if (opening !== sequence || performance.now() - lastUpdate < 250) return;
+          lastUpdate = performance.now();
+          const amount = total > 0 ? Math.min(100, Math.floor(received * 100 / total)) + '%' : (received / 1048576).toFixed(1).replace('.', ',') + ' MB';
+          status('Baixando o manual… ' + amount);
+        };
         const view = game,
           source = repository.getManualSource ? await repository.getManualSource(view) : null;
         if (opening !== sequence) return;
-        const loaded = source ? await loadRemotePdf(source, { signal: control.signal }) : await loadPdf(await repository.getManual(view, { signal: control.signal }), { signal: control.signal });
+        const loaded = source ? await loadRemotePdf(source, { signal: control.signal, onProgress }) : await loadPdf(await repository.getManual(view, { signal: control.signal }), { signal: control.signal });
         if (opening !== sequence) {
           await loaded.destroy();
           return;
         }
         pdf = loaded;
-        const first = await pdf.getPage(1);
+        const destination = Math.min(pdf.numPages, Math.max(1, (Number.isInteger(page) ? page : getProgress(progressKey())?.page) || 1));
+        status('Preparando a página ' + destination + '…');
+        const first = await pdf.getPage(destination);
         if (opening !== sequence) return;
         const base = first.getViewport({ scale: 1 });
+        const fragment = document.createDocumentFragment();
+        layoutWidth = availableWidth();
         entries = Array.from({ length: pdf.numPages }, (_, index) => {
           const shell = document.createElement('section'),
             label = document.createElement('p'),
@@ -598,14 +635,14 @@ export function createReader({ repository, getProgress, saveProgress, onError })
           }
           container.append(canvas, layer);
           shell.append(label, container);
-          pages.append(shell);
+          fragment.append(shell);
           const entry = { number: index + 1, shell, label, page: container, canvas, layer, base, wanted: false, ready: false };
           sizeEntry(entry);
           return entry;
         });
+        pages.append(fragment);
         status('');
-        controls();
-        goToPage(Number.isInteger(page) ? page : getProgress(progressKey())?.page || 1);
+        goToPage(destination);
         if (!search.hidden && input.value.trim()) void runSearch();
       } catch (error) {
         if (opening === sequence) {

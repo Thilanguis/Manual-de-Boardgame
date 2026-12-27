@@ -40,7 +40,7 @@ import { fieldLabels } from './research-client.js';
 
 const $ = (id) => document.getElementById(id);
 const state = { gamesLoading: true, games: [], filter: 'all', query: '', players: '', sort: 'recent', session: { resolving: true, canWrite: false, canRead: false, user: null }, selected: null, busy: false, importing: false };
-const libraryFilters = createLibraryFilters({ root: $('biblioteca'), state, onChange: () => renderGrid() });
+const libraryFilters = createLibraryFilters({ root: $('biblioteca'), state, onChange: () => renderGrid(true) });
 let repository,
   adminPanel,
   guidePanel,
@@ -256,7 +256,7 @@ async function populateImage(image, game) {
     }
   }
 }
-function renderGrid() {
+function renderGrid(filterChanged = false) {
   const matches = state.games.flatMap((game) => game.sources?.catalog?.matches || []),
     bggMatch = matches.find((match) => match.source === 'bgg' && safeImageUrl(match.attributionLogo));
   $('ludopedia-attribution').hidden = !matches.some((match) => match.source === 'ludopedia');
@@ -270,10 +270,16 @@ function renderGrid() {
   }
   const available = state.games.filter(readableGame);
   const favorites = readPreferences('favorites');
-  libraryFilters.render(available, favorites);
   const games = filterLibraryGames(available, { ...state, favorites });
+  libraryFilters.render(available, favorites, games.length);
   $('game-count').textContent = games.length === available.length ? `${available.length} ${available.length === 1 ? 'jogo' : 'jogos'}` : `${games.length} de ${available.length} jogos`;
-  $('games-grid').replaceChildren();
+  const grid = $('games-grid');
+  const existing = new Map();
+  if (filterChanged) {
+    for (const card of grid.children) existing.set(card.querySelector('.card-main').dataset.gameId, card);
+  }
+  grid.classList.toggle('filtered-grid', filterChanged);
+  grid.replaceChildren();
   $('empty-state').hidden = state.gamesLoading || available.length > 0;
   $('no-results').hidden = state.gamesLoading || !available.length || games.length > 0;
   renderUnavailable();
@@ -290,6 +296,10 @@ function renderGrid() {
     $('title-repairs').append(row);
   }
   for (const game of games) {
+    if (existing.has(game.id)) {
+      grid.append(existing.get(game.id));
+      continue;
+    }
     const card = node('article', 'game-card'),
       button = node('button', 'card-main');
     button.type = 'button';

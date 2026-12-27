@@ -66,3 +66,11 @@ test('opções mudam após edição e não alteram fichas, classificação ou or
     false,
   );
 });
+
+test('seleções múltiplas somam alternativas no grupo e combinam grupos diferentes', () => {
+  assert.deepEqual(ids({ players: ['1', '6+'], category: ['familiar', 'fantasia'] }).sort(), ['cards', 'long']);
+  assert.deepEqual(ids({ duration: ['31-60', '61-120'] }).sort(), ['dice', 'resources']);
+  assert.deepEqual(ids({ duration: ['30', 'long'] }).sort(), ['cards', 'long']);
+  assert.deepEqual(ids({ players: [], duration: [], age: [] }).sort(), games.map(game => game.id).sort());
+  assert.equal(libraryFacetOptions(games, {}, { compact: true }).players.find(item => item.value === '6+').count, 1);
+});

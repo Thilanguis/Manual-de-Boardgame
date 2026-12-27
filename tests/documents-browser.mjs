@@ -192,7 +192,7 @@ try {
       await page.waitForFunction(() => {
         const current = document.querySelector('#page-number').value;
         const canvas = document.querySelector(`[data-page-number="${current}"] [data-rendered] canvas`);
-        return document.querySelector('#reader-status').hidden && canvas && parseFloat(canvas.style.width) <= document.querySelector('#reader-stage').clientWidth;
+        return document.querySelector('#reader-status').hidden && canvas && canvas.width > 0 && canvas.getBoundingClientRect().width <= document.querySelector('#reader-stage').clientWidth;
       });
       await mkdir('test-output', { recursive: true });
       await page.screenshot({ path: 'test-output/documents-reader-mobile.png' });

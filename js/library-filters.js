@@ -1,117 +1,168 @@
 import { libraryFilterDefaults, libraryFacetKeys, libraryFacetOptions } from './library-filter-model.js';
 
 const labels = { players: 'Jogadores', gameType: 'Tipo', category: 'Categoria', mechanic: 'Mecânica', duration: 'Duração', age: 'Idade' };
+const groups = { ...labels, category: 'Categorias e temas', mechanic: 'Mecânicas', gameType: 'Tipo de jogo', age: 'Idade do jogador mais novo' };
+const shortcuts = { solo: ['players', '1'], two: ['players', '2'], quick: ['duration', '30'] };
+
+function button(text, action, className = 'chip') {
+  const element = document.createElement('button');
+  element.type = 'button';
+  element.className = className;
+  element.textContent = text;
+  element.onclick = action;
+  return element;
+}
+
 export function createLibraryFilters({ root, state, onChange }) {
-  Object.assign(state, libraryFilterDefaults);
-  const controls = Object.fromEntries(libraryFacetKeys.map((key) => [key, root.querySelector(`[data-library-facet="${key}"]`)]));
-  const search = root.querySelector('#search'),
-    active = root.querySelector('#library-active-filters');
+  const get = selector => root.querySelector(selector);
+  const search = get('#search'), active = get('#library-active-filters'), panel = get('#library-filters'), more = get('#more-filters');
+  const controls = new Map();
+  const shortcutsByKey = { ...shortcuts };
+  const names = new Map();
+  let catalog, currentGames, currentFavorites;
   function reset() {
     Object.assign(state, libraryFilterDefaults);
     search.value = '';
-    for (const control of Object.values(controls)) control.value = '';
+    names.clear();
+    currentGames = currentFavorites = catalog = null;
+    controls.clear();
+    get('#filter-groups').replaceChildren();
+    active.replaceChildren();
   }
-  function change() {
+  reset();
+  function toggle(key, value) {
+    const previous = state[key];
+    state[key] = previous.includes(value) ? previous.filter(item => item !== value) : key === 'age' ? [value] : [...previous, value];
     onChange();
   }
-  for (const [key, control] of Object.entries(controls))
-    control.onchange = () => {
-      state[key] = control.value;
-      change();
-    };
+  function clear() {
+    reset();
+    onChange();
+    if (!panel.open) search.focus();
+  }
+  get('#clear-filters').onclick = clear;
+  get('[data-clear-library-filters]').onclick = clear;
   search.oninput = () => {
     state.query = search.value;
-    change();
+    onChange();
   };
-  root.querySelector('#sort').onchange = (event) => {
+  get('#sort').onchange = event => {
     state.sort = event.target.value;
-    change();
+    onChange();
   };
-  root.querySelectorAll('#clear-filters,[data-clear-library-filters]').forEach(
-    (button) =>
-      (button.onclick = () => {
-        reset();
-        change();
-        search.focus();
-      }),
-  );
-  root.querySelectorAll('[data-filter]').forEach(
-    (button) =>
-      (button.onclick = () => {
-        const key = button.dataset.filter;
-        if (key === 'all') reset();
-        else if (key === 'favorites') state.favoritesOnly = !state.favoritesOnly;
-        else if (key === 'quick') state.duration = state.duration === '30' ? '' : '30';
-        else if (key === 'solo' || key === 'two') {
-          const value = key === 'solo' ? '1' : '2';
-          state.players = state.players === value ? '' : value;
-        }
-        change();
-      }),
-  );
-  function render(games, favorites) {
-    const facets = libraryFacetOptions(games, { ...state, favorites });
-    for (const [key, control] of Object.entries(controls)) {
-      const value = state[key],
-        previous = control.value === value ? control.selectedOptions[0]?.dataset.label : '';
-      const options = [...facets[key]];
-      const fallback =
-        key === 'players' ? `${value} ${value === '1' ? 'jogador' : 'jogadores'}` : key === 'age' ? `Até ${value} anos` : key === 'duration' ? { 30: 'Até 30 min', 60: 'Até 1 hora', 120: 'Até 2 horas', long: 'Mais de 2 horas' }[value] : value;
-      if (value && !options.some((option) => option.value === value)) options.push({ value, label: previous || fallback, count: 0 });
-      control.replaceChildren(new Option(control.dataset.placeholder, ''));
-      for (const item of options) {
-        const option = new Option(`${item.label} · ${item.count}`, item.value);
-        option.dataset.label = item.label;
-        control.append(option);
+  more.onclick = () => {
+    if (!currentGames) return;
+    renderOptions();
+    panel.showModal();
+    document.body.classList.add('modal-open');
+    get('#filter-groups').scrollTop = 0;
+  };
+  const quickButtons = root.querySelectorAll('[data-filter]');
+  for (const item of quickButtons) item.onclick = () => {
+    const key = item.dataset.filter;
+    if (key === 'all') {
+      reset();
+      return onChange();
+    }
+    if (key === 'favorites') {
+      state.favoritesOnly = !state.favoritesOnly;
+      return onChange();
+    }
+    toggle(...shortcutsByKey[key]);
+  };
+
+  function buildOptions() {
+    controls.clear();
+    const container = get('#filter-groups');
+    container.replaceChildren();
+    for (const key of libraryFacetKeys) {
+      if (!catalog[key].length) continue;
+      const group = document.createElement('section');
+      group.dataset.libraryFacet = key;
+      const title = document.createElement('h3');
+      title.textContent = groups[key];
+      group.append(title);
+      for (const { value, label } of catalog[key]) {
+        const item = button(key === 'players' ? value : label, () => toggle(key, value));
+        item.dataset.value = value;
+        const count = document.createElement('small');
+        item.append(count);
+        controls.set(item, { key, value, label, count });
+        group.append(item);
       }
-      control.value = value;
+      container.append(group);
     }
-    const selected = libraryFacetKeys.filter((key) => state[key]);
-    const count = selected.length + Number(state.favoritesOnly);
-    root.querySelector('#library-filter-count').textContent = count ? `${count} ${count === 1 ? 'ativo' : 'ativos'}` : '';
-    const any = !!count || !!state.query.trim();
-    root.querySelector('[data-clear-library-filters]').hidden = !any;
-    active.replaceChildren();
-    function chip(key, text, remove) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'library-active-chip';
-      button.textContent = text + ' ×';
-      button.setAttribute('aria-label', `Remover ${text}`);
-      button.onclick = () => {
-        remove();
-        change();
-        (controls[key] || search).focus();
-      };
-      active.append(button);
+    for (const [id, value] of [['coop', 'cooperativo'], ['strategy', 'estrategia']]) {
+      const key = ['category', 'gameType', 'mechanic'].find(field => catalog[field].some(option => option.value === value));
+      get('[data-filter=' + id + ']').hidden = !key;
+      if (key) shortcutsByKey[id] = [key, value];
+      else delete shortcutsByKey[id];
     }
-    if (state.query.trim())
-      chip('query', `Busca: ${state.query.trim()}`, () => {
-        state.query = '';
-        search.value = '';
-      });
-    for (const key of selected)
-      chip(key, `${labels[key]}: ${controls[key].selectedOptions[0].dataset.label}`, () => {
-        state[key] = '';
-      });
-    if (state.favoritesOnly)
-      chip('favorites', 'Favoritos', () => {
-        state.favoritesOnly = false;
-      });
-    active.hidden = !any;
-    const pressed = { all: !any, favorites: state.favoritesOnly, two: state.players === '2', solo: state.players === '1', quick: state.duration === '30' };
-    root.querySelectorAll('[data-filter]').forEach((button) => {
-      const selected = !!pressed[button.dataset.filter];
-      button.classList.toggle('active', selected);
-      button.setAttribute('aria-pressed', String(selected));
-    });
   }
-  return {
-    render,
-    reset,
-    favorites(value) {
-      state.favoritesOnly = value;
-      change();
-    },
-  };
+
+  function renderOptions() {
+    const facets = libraryFacetOptions(currentGames, { ...state, favorites: currentFavorites }, { compact: true });
+    const counts = Object.fromEntries(libraryFacetKeys.map(key => [key, new Map(facets[key].map(item => [item.value, item.count]))]));
+    for (const [item, { key, value, label, count }] of controls) {
+      const total = counts[key].get(value) || 0;
+      const selected = state[key].includes(value);
+      item.setAttribute('aria-pressed', String(selected));
+      item.setAttribute('aria-label', label + ' · ' + total);
+      item.title = total + (total === 1 ? ' jogo' : ' jogos');
+      item.disabled = !selected && !total;
+      count.textContent = '(' + total + ')';
+      count.hidden = key === 'players';
+    }
+  }
+
+  function render(games, favorites, total) {
+    currentFavorites = favorites;
+    if (!currentGames || games.length !== currentGames.length || games.some((game, i) => currentGames[i] !== game)) {
+      catalog = libraryFacetOptions(games, {}, { compact: true });
+      buildOptions();
+    }
+    currentGames = games;
+    if (panel.open) renderOptions();
+    const query = state.query.trim();
+    const chips = [];
+    function chip(text, remove, visible = text) {
+      const item = button(visible + ' ×', () => {
+        remove();
+        more.focus({ preventScroll: true });
+      }, 'library-active-chip');
+      item.setAttribute('aria-label', 'Remover ' + text);
+      chips.push(item);
+    }
+    if (query) chip('Busca: ' + query, () => {
+      state.query = search.value = '';
+      onChange();
+    });
+    if (state.favoritesOnly) chip('Favoritos', () => {
+      state.favoritesOnly = false;
+      onChange();
+    });
+    for (const key of libraryFacetKeys) for (const value of state[key]) {
+      const id = key + ':' + value;
+      const label = catalog[key].find(item => item.value === value)?.label || names.get(id) || value;
+      names.set(id, label);
+      chip(labels[key] + ': ' + label, () => toggle(key, value), label);
+    }
+    active.hidden = !chips.length;
+    active.replaceChildren(...chips, button('Limpar tudo', clear, 'text-button'));
+    more.textContent = chips.length ? '+ Filtros (' + chips.length + ')' : '+ Filtros';
+    get('[data-clear-library-filters]').disabled = !chips.length;
+    get('#filter-results').textContent = total ? 'Ver ' + total + (total === 1 ? ' jogo' : ' jogos') : 'Nenhum jogo';
+    for (const item of quickButtons) {
+      const key = item.dataset.filter;
+      const [field, value] = shortcutsByKey[key] || [];
+      const selected = key === 'all' ? !chips.length : key === 'favorites' ? state.favoritesOnly : !!state[field]?.includes(value);
+      item.classList.toggle('active', selected);
+      item.setAttribute('aria-pressed', String(selected));
+    }
+  }
+
+  return { render, reset, favorites(value) {
+    state.favoritesOnly = value;
+    onChange();
+  } };
 }

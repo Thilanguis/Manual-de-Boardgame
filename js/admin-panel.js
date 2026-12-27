@@ -137,8 +137,8 @@ export function createAdminPanel({ repository, config, onNotice, onError }) {
       );
     }
     if (session.canManageUsers && person.uid !== ownerUid && person.uid !== session.user?.uid) actions.append(button('Gerenciar', () => edit(person)));
-    if (person.uid === ownerUid) actions.append(el('span', 'person-meta', 'Proprietário protegido'));
-    row.append(info, actions);
+    row.append(info);
+    if (actions.childElementCount) row.append(actions);
     return row;
   }
   function renderPending() {
@@ -146,6 +146,7 @@ export function createAdminPanel({ repository, config, onNotice, onError }) {
     $('pending-count').textContent = count;
     $('pending-count').hidden = !count;
     $('panel-pending-count').textContent = count;
+    $('panel-pending-count').hidden = !count;
     $('manage-button').setAttribute('aria-label', `Gerenciar pessoas, ${count} solicitações pendentes`);
     $('pending-users').replaceChildren(...(count ? [...pending].sort((a, b) => b.createdAt - a.createdAt).map((person) => card(person, true)) : [el('p', 'muted-text', 'Nenhuma solicitação pendente.')]));
   }
@@ -243,7 +244,36 @@ export function createAdminPanel({ repository, config, onNotice, onError }) {
     renderPerson(true);
     $('person-dialog').showModal();
   }
+  const invite = $('invite-link');
+  // O Live Server também deve compartilhar o endereço público, sem dados da sessão.
+  invite.value = 'https://thilanguis.github.io/Manual-de-Boardgame/#convite';
+  invite.onclick = () => invite.select();
+  const feedback = $('invite-feedback');
+  function inviteMessage(message) {
+    feedback.textContent = message;
+    feedback.hidden = false;
+  }
+  $('copy-invite').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(invite.value);
+      inviteMessage('Link copiado. Agora é só enviar o convite.');
+    } catch {
+      invite.focus();
+      invite.select();
+      inviteMessage('Link selecionado. Use a opção Copiar do seu dispositivo.');
+    }
+  };
+  $('share-invite').hidden = typeof navigator.share !== 'function';
+  $('share-invite').onclick = async () => {
+    feedback.hidden = true;
+    try {
+      await navigator.share({ title: 'Acervo', text: 'Quer entrar no Acervo? Crie sua conta e aguarde a aprovação para consultar os jogos e manuais.', url: invite.value });
+    } catch (error) {
+      if (error.name !== 'AbortError') inviteMessage('Use Copiar link para enviar o convite.');
+    }
+  };
   function open() {
+    feedback.hidden = true;
     if (!session.canApproveUsers && !session.canManageUsers) return;
     if (!dialog.open) dialog.showModal();
     document.body.classList.add('modal-open');
@@ -321,10 +351,11 @@ export function createAdminPanel({ repository, config, onNotice, onError }) {
       for (const name of ['people', 'history']) document.querySelector(`[data-admin-tab="${name}"]`).hidden = !next.canManageUsers;
       $('admin-title').textContent = next.canManageUsers ? 'Pessoas e solicitações' : 'Solicitações de cadastro';
       $('library-public').checked = next.publicRead === true;
+      $('admin-storage-status').hidden = !!config.fileStorage?.apiBase && !config.development;
       $('admin-storage-status').textContent = config.development
         ? 'Ambiente local. Arquivos e IA são simulados; dados fictícios.'
         : config.fileStorage?.apiBase
-          ? 'O endereço da API está configurado. Abra este painel para conferir a leitura autenticada do Drive; configuração não é prova de funcionamento.'
+          ? 'Confira abaixo a última verificação dos serviços.'
           : 'Conexão Drive pendente. A API ainda não foi configurada.';
       const key = `${next.user?.uid || ''}:${enabled}`;
       if (key !== subscriptionKey) {
@@ -341,7 +372,7 @@ export function createAdminPanel({ repository, config, onNotice, onError }) {
           stopPending = repository.subscribePending((data, meta) => {
             pending = data;
             renderPending();
-            if (!meta.initial && !meta.fromCache && meta.added.length) onNotice(`${meta.added.length} nova(s) solicitação(ões) de cadastro.`, open, 'Ver solicitações');
+            if (!meta.initial && !meta.fromCache && meta.added.length) onNotice(meta.added.length === 1 ? 'Uma nova solicitação de cadastro.' : meta.added.length + ' novas solicitações de cadastro.', open, 'Ver solicitações');
           }, error);
       }
     },
