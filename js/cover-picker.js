@@ -1,9 +1,9 @@
-import { documentName, findDocument } from './documents.js';
-import { loadPdf } from './pdf.js';
+import { documentGame, documentName, findDocument } from './documents.js';
+import { loadPdf, loadRemotePdf } from './pdf.js';
 
 async function thumbnail(repository, game, doc, signal) {
-  const blob = await repository.getManual(game, { documentId: doc.id, signal });
-  const pdf = await loadPdf(blob, { signal });
+  const source = await repository.getManualSource?.(documentGame(game, doc));
+  const pdf = source ? await loadRemotePdf(source, {signal, progressive:true}) : await loadPdf(await repository.getManual(game, { documentId: doc.id, signal }), { signal });
   try {
     const page = await pdf.getPage(1);
     const size = page.getViewport({ scale: 1 });
@@ -116,7 +116,7 @@ export function createCoverPicker(repository, select, cover, label) {
       item.onclick = () => {
         menu.hidePopover();
         button.focus({ preventScroll: true });
-        if (select.value === option.value) return;
+        if (select.value === option.value && !select.dataset.combined) return;
         select.value = option.value;
         select.dispatchEvent(new Event('change', { bubbles: true }));
       };

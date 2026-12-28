@@ -85,6 +85,22 @@ service cloud.firestore {
         && e.id == id && e.actorUid == request.auth.uid && e.createdAt == request.time
         && ((e.targetType == 'user' && validUserEvent(e,id)) || (e.targetType == 'settings' && validSettingsEvent(e,id)) || (e.targetType == 'guide' && validGuideEvent(e,id)));
     }
+    match /users/{uid}/libraryState/{id} {
+      function mine() { return signedIn() && request.auth.uid == uid && active(); }
+      function validState(d) {
+        return id.matches('^[a-zA-Z0-9_-]{1,160}(:[a-zA-Z0-9_-]{1,160})?$')
+          && d.keys().hasOnly(['favorite','reading'])
+          && d.keys().hasAny(['favorite','reading'])
+          && (!('favorite' in d) || (d.favorite is bool && !id.matches('.*:.*')))
+          && (!('reading' in d) || (d.reading is map
+            && d.reading.keys().hasOnly(['page','total','lastRead'])
+            && d.reading.page is int && d.reading.total is int
+            && d.reading.page > 0 && d.reading.page <= d.reading.total
+            && d.reading.lastRead is int && d.reading.lastRead >= 0));
+      }
+      allow read: if mine();
+      allow create, update: if mine() && validState(request.resource.data);
+    }
     match /users/{uid} {
       allow get: if (signedIn() && request.auth.uid == uid) || owner() || (reviewer() && resource.data.status == 'pending');
       allow list: if owner() || (reviewer() && resource.data.status == 'pending');

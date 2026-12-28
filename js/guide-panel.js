@@ -47,10 +47,38 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
   const picker = createCoverPicker(repository, selector, $('guide-cover'), 'Consultar regras de');
   const caption = el('span');
   picker.button.append($('guide-cover'), caption);
+  const combined = new Set();
+  let fromReader = false;
+  const mix = el('details', '', 'guide-combine');
+  card.after(mix);
+  function combinations() {
+    const options = gameDocuments(game).filter((doc) => doc.documentType === 'expansao' && (!doc.edition || !game.edition || doc.edition === game.edition));
+    mix.hidden = mode === 'chat' || !options.length;
+    mix.replaceChildren(el('summary', 'Combinar jogo base e expansões'));
+    for (const doc of options) {
+      const label = el('label'),
+        check = el('input');
+      check.type = 'checkbox';
+      check.checked = combined.has(doc.id);
+      check.onchange = () => {
+        selector.value = '';
+        if (check.checked) combined.add(doc.id);
+        else combined.delete(doc.id);
+        refreshScope();
+      };
+      label.append(check, documentName(doc));
+      mix.append(label);
+    }
+  }
+  function inScope(doc) {
+    if (combined.size) return (!doc.edition || !game.edition || game.edition === doc.edition) && (doc.documentType !== 'expansao' || combined.has(doc.id));
+    return selector.value ? doc.id === selector.value : doc.documentType !== 'expansao';
+  }
   function showEdition() {
+    selector.dataset.combined = combined.size ? 'true' : '';
     picker.update(game);
     $('guide-title').textContent = game.title;
-    caption.textContent = selector.value ? documentName(findDocument(game, selector.value)) : 'Jogo base e complementos';
+    caption.textContent = combined.size ? 'Jogo base + ' + combined.size + (combined.size === 1 ? ' expansão' : ' expansões') : selector.value ? documentName(findDocument(game, selector.value)) : 'Jogo base e complementos';
     picker.button.setAttribute('aria-label', 'Consultar regras de ' + caption.textContent);
   }
   const worker = new Worker(new URL('./rule-search-worker.js', import.meta.url), { type: 'module' });
@@ -77,8 +105,9 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
     dialog.dataset.ruleView = next;
     queryForm.hidden = next === 'chat';
     card.hidden = next === 'chat' || selector.options.length < 2;
+    mix.hidden = next === 'chat' || mix.childElementCount < 2;
     view.hidden = next === 'chat';
-    back.textContent = next === 'chat' ? '← Voltar à busca' : '← Voltar aos assuntos';
+    back.textContent = fromReader ? '← Voltar ao PDF' : next === 'chat' ? '← Voltar à busca' : '← Voltar aos assuntos';
     back.hidden = next === 'pdf' && !input.value.trim();
     $('guide-mode').textContent = next === 'chat' ? 'CONVERSA COM GEMINI' : 'CONSULTAR REGRAS';
     if (next === 'chat') {
@@ -92,6 +121,7 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
     repository,
     container: view.parentElement,
     getGame: () => game,
+    getExpansionIds: () => [...combined].sort(),
     pageButton,
     getQuestion: () => {
       const query = input.value.trim();
@@ -118,12 +148,15 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
     status.hidden = !status.textContent;
   };
   function configureScope(previous = selector.value) {
+    combined.clear();
+    mix.open = false;
+    combinations();
     fillGameScope(selector, game, previous);
     showEdition();
     card.hidden = mode === 'chat' || selector.options.length < 2;
   }
   function scopedContext() {
-    const documents = gameDocuments(game).filter((doc) => (selector.value ? doc.id === selector.value : doc.documentType !== 'expansao'));
+    const documents = gameDocuments(game).filter(inScope);
     const ids = new Set(documents.map((doc) => doc.id));
     const guide = published && { ...published, sections: published.sections.filter((section) => ids.has(section.documentId || 'main')) };
     const sections = knowledge?.sections.filter((section) => {
@@ -143,23 +176,30 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
     worker.postMessage({ type: 'context', ...data });
   }
   selector.onchange = () => {
+    combined.clear();
+    combinations();
+    refreshScope();
+  };
+  function refreshScope() {
+    assistant.close();
     showEdition();
     clearTimeout(timer);
     if (selectedTopic) input.value = '';
+    view.dataset.query = '';
     selectedTopic = null;
     searchResults = [];
     resultsQuery = '';
     errors.delete('assistant');
     context();
     renderSearch();
-  };
-  function pageButton(page, hash, documentId) {
+  }
+  function pageButton(page, hash, documentId, quote) {
     const document = findDocument(game, documentId || 'main');
     if (!document || document.manual.sha256 !== hash || page < 1 || page > document.manual.pages) return null;
     return button(`Ver no manual · p. ${page}`, () => {
       const selected = game;
       close();
-      void openManual(selected, { page, documentId: document.id, sourceHash: hash });
+      void openManual(selected, { page, documentId: document.id, sourceHash: hash, quote });
     });
   }
   async function image(id, target, caption) {
@@ -335,6 +375,14 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
       if (section) summary.append(resultCard({ ...section, source: 'Informação revisada', sourceHash: section.sourceHash || published.sourceHash, sectionId: section.id }));
     }
     const topics = ruleTopics(data);
+    // Prioriza regras transversais e mudanças das expansões escolhidas.
+    if (combined.size) {
+      const relevance = (topic) => {
+        const ids = new Set(topic.targets.map((t) => t.document?.id || t.documentId || 'main'));
+        return Number([...ids].some((id) => combined.has(id))) * 3 + Number(ids.size > 1) + Number(/excecao|alteracao|novas regras/.test(topic.id));
+      };
+      topics.sort((a, b) => relevance(b) - relevance(a));
+    }
     if (topics.length) {
       const group = el('details', '', 'rules-topic-group');
       group.open = true;
@@ -504,7 +552,9 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
     for (const url of urls.values()) URL.revokeObjectURL(url);
     urls.clear();
     if (dialog.open) dialog.close();
-    document.body.classList.remove('modal-open');
+    if (!document.querySelector('dialog[open]:not(#reader)')) document.body.classList.remove('modal-open');
+    combined.clear();
+    mix.replaceChildren();
     selector.replaceChildren();
     picker.reset();
     game = published = knowledge = null;
@@ -518,11 +568,14 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
     resultsQuery = '';
     view.replaceChildren();
     status.textContent = '';
-    returnFocus?.focus();
+    fromReader = false;
+    returnFocus?.focus({ preventScroll: true });
+    returnFocus = null;
     return true;
   }
   $('guide-close').onclick = close;
   back.onclick = () => {
+    if (fromReader) return close();
     if (mode === 'chat') {
       assistant.hide();
       renderSearch();
@@ -580,7 +633,7 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
       searchResults.find((item) => {
         if (selectedTopic && item !== searchResults[0]) return false;
         const doc = findDocument(game, item.documentId || 'main');
-        return item.page && compatible(doc) && item.sourceHash === doc.manual.sha256 && (selector.value ? doc.id === selector.value : doc.documentType !== 'expansao');
+        return item.page && compatible(doc) && item.sourceHash === doc.manual.sha256 && inScope(doc);
       });
     const primary = findDocument(game);
     const doc = selector.value ? findDocument(game, selector.value) : compatible(primary) && primary.documentType !== 'expansao' ? primary : gameDocuments(game).find((doc) => compatible(doc) && doc.documentType !== 'expansao');
@@ -605,12 +658,19 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
       sessionUid = session.user?.uid;
       if (game && dialog.open) renderSearch();
     },
+    reconcile(games) {
+      if (!game) return;
+      const next = games.find((item) => item.id === game.id);
+      if (!next) return close();
+      panel.invalidate(next);
+    },
     invalidate(next) {
       if (game?.id !== next.id) return;
       if (next.deleting) return close();
       const changed = assistantIdentity(game) !== assistantIdentity(next);
       game = next;
       if (changed) {
+        if (fromReader) return close();
         assistant.invalidate();
         configureScope();
         selectedTopic = null;
@@ -627,15 +687,25 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
       }
     },
     async refreshIndexes() {
-      if (!game || !dialog.open) return;
+      if (fromReader || !game || !dialog.open) return;
       const token = sequence;
       await Promise.all([loadIndexes(token), loadKnowledge(token)]);
     },
-    async open(nextGame, initialScope = '') {
+    async open(nextGame, initialScope = '', reference) {
       close();
       if (!repository.session.canRead) return;
       returnFocus = document.activeElement;
       game = nextGame;
+      if (reference) {
+        fromReader = true;
+        dialog.showModal();
+        const draft = reference.selection ? 'O que esse trecho significa na prática?' : '';
+        if (!assistant.compose({ ...reference, title: 'Página ' + reference.page }, draft)) {
+          close();
+          throw new Error('Não foi possível consultar esta edição do manual.');
+        }
+        return;
+      }
       configureScope(initialScope);
       loading = true;
       questionControls();

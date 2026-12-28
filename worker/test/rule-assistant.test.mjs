@@ -131,6 +131,17 @@ test('perguntas sem autenticação continuam recusadas no backend', async () => 
   await assert.rejects(ruleAssistantEndpoint(new Request('https://worker.test/question'), f.env, null, f.game.id, f.input(), { fetcher: f.fetcher }), (error) => error.status === 401);
   assert.equal(f.calls.length, 0);
 });
+test('seleção do leitor fica vinculada à página e separa respostas em cache', async () => {
+  const f = fixture(),
+    input = f.input();
+  input.context.selection = 'Primeira passagem';
+  await f.ask(input);
+  assert.deepEqual(JSON.parse(f.calls[0].contents[0].parts[0].text).focus, { documentId: input.context.documentId, page: input.context.page, userSelection: input.context.selection });
+  await f.ask({ ...input, context: { ...input.context, selection: 'Outra passagem' } });
+  assert.equal(f.calls.length, 2);
+  await assert.rejects(f.ask({ ...input, context: { ...input.context, selection: 'a'.repeat(601) } }), (e) => e.status === 400);
+});
+
 test('evidência PDF contextual limitada, cache privado e acompanhamento, sem geração repetida', async () => {
   const f = fixture(),
     input = f.input();
@@ -428,11 +439,16 @@ test('documentos e edições incompatíveis e expansões não contaminam context
     main: { id: 'main', edition: '2', documentType: 'principal', manual: f.game.manual },
     faq: { id: 'faq', edition: '2', documentType: 'faq', manual: { ...f.game.manual, sha256: 'b'.repeat(64) } },
     old: { id: 'old', edition: '1', manual: { ...f.game.manual, sha256: 'c'.repeat(64) } },
+    other: { id: 'other', edition: '2', documentType: 'expansao', manual: { ...f.game.manual, sha256: 'e'.repeat(64) } },
     exp: { id: 'exp', edition: '2', documentType: 'expansao', manual: { ...f.game.manual, sha256: 'd'.repeat(64) } },
   };
   const sources = Object.values(f.game.documents).map((d, i) => ({ ...f.sources[0], id: 's' + i, documentId: d.id, sourceHash: d.manual.sha256 }));
   const selected = selectRuleEvidence(f.game, sources, f.input().context, f.input().question);
   assert.deepEqual(new Set(selected.evidence.map((e) => e.documentId)), new Set(['main', 'faq']));
+  const combined = (expansionIds) => selectRuleEvidence(f.game, sources, { ...f.input().context, expansionIds }, f.input().question).evidence.map((e) => e.documentId);
+  assert.deepEqual(new Set(combined(['exp'])), new Set(['main', 'faq', 'exp']));
+  assert.deepEqual(new Set(combined(['exp', 'other'])), new Set(['main', 'faq', 'exp', 'other']));
+  for (const invalid of [['old'], ['faq'], ['missing'], ['exp', 'exp'], 'exp']) assert.throws(() => combined(invalid), /expansões inválida/);
   assert.notEqual(assistantIdentity(f.game), assistantIdentity({ ...f.game, title: 'Outro' }));
   assert.throws(() => selectRuleEvidence(f.game, sources, { ...f.input().context, sourceHash: 'obsolete' }, 'Combate'), /referência mudou/);
 });

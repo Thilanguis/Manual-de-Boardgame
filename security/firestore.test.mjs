@@ -589,3 +589,23 @@ test('disponibilidade global legada é preservada apenas para contas aprovadas; 
   await assertSucceeds(getDoc(doc(db('member'), 'games', 'published')));
   await assertSucceeds(getDoc(doc(ownerDb, 'games', 'existing')));
 });
+
+test('favoritos e progresso são individuais e exigem aprovação', async () => {
+  const ref = (uid, owner = 'member') => doc(db(uid), 'users', owner, 'libraryState', 'jogo');
+  await assertSucceeds(setDoc(ref('member'), {favorite:true,reading:{page:2,total:10,lastRead:100}}));
+  await assertSucceeds(getDoc(ref('member')));
+  const device = db('member');
+  const state = collection(device, 'users', 'member','libraryState');
+  assert.equal((await assertSucceeds(getDocs(state))).size,1);
+  await assertSucceeds(setDoc(doc(state,'jogo'), {favorite:false},{merge:true}));
+  assert.equal((await getDoc(ref('member'))).data().reading.page,2);
+  await assertSucceeds(setDoc(doc(state,'jogo:guia'), {reading:{page:1,total:5,lastRead:200}}));
+  await assertFails(getDocs(collection(db('sub'),'users','member','libraryState')));
+  for (const uid of ['sub', OWNER_UID, 'pending', null]) {
+    await assertFails(getDoc(ref(uid)));
+    await assertFails(setDoc(ref(uid), {favorite:false}));
+  }
+  await assertFails(setDoc(ref('pending','pending'), {favorite:true}));
+  await assertFails(setDoc(ref('member'), {reading:{page:3,total:2,lastRead:1}}));
+  await assertFails(setDoc(ref('member'), {favorite:true, text:'manual'}));
+});

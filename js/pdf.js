@@ -12,14 +12,14 @@ export async function pdfLibrary() {
   return library;
 }
 
-export async function loadPdf(blob, { signal } = {}) {
+export async function loadPdf(blob, { signal, chunkSize = 256 * 1024, initial, onFailure } = {}) {
   signal?.throwIfAborted();
   const pdfjs = await pdfLibrary();
   // Ler somente os trechos pedidos pelo PDF.js evita copiar o arquivo inteiro
   // para o worker durante a leitura, análise e OCR de manuais grandes.
   let stopped = false,
     task;
-  const range = new pdfjs.PDFDataRangeTransport(blob.size, new Uint8Array(), true);
+  const range = new pdfjs.PDFDataRangeTransport(blob.size, initial || new Uint8Array(), true);
   range.requestDataRange = (begin, end) => {
     void blob
       .slice(begin, end)
@@ -27,8 +27,11 @@ export async function loadPdf(blob, { signal } = {}) {
       .then((buffer) => {
         if (!stopped) range.onDataRange(begin, new Uint8Array(buffer));
       })
-      .catch(() => {
-        if (!stopped) void task.destroy();
+      .catch((error) => {
+        if (!stopped && !signal?.aborted) {
+          onFailure?.(error);
+          void task.destroy();
+        }
       });
   };
   range.abort = () => {
@@ -36,7 +39,7 @@ export async function loadPdf(blob, { signal } = {}) {
   };
   task = pdfjs.getDocument({
     range,
-    rangeChunkSize: 256 * 1024,
+    rangeChunkSize: chunkSize,
     disableAutoFetch: true,
     disableStream: true,
     cMapUrl: new URL('../vendor/pdfjs/cmaps/', import.meta.url).href,
@@ -54,14 +57,151 @@ export async function loadPdf(blob, { signal } = {}) {
     signal?.removeEventListener('abort', abort);
   }
 }
-export async function loadRemotePdf(source, { signal, onProgress } = {}) {
+// Cache limitado por sessão. Os buffers transferidos ao worker são cópias dos Blobs.
+const sessionCaches = new WeakMap();
+const blockSize = 4 * 1024 * 1024;
+function sessionCache(signal) {
+  if (!signal || signal.aborted) return new Map();
+  if (!sessionCaches.has(signal)) {
+    const cache = new Map();
+    sessionCaches.set(signal, cache);
+    signal.addEventListener('abort', () => cache.clear(), { once: true });
+  }
+  return sessionCaches.get(signal);
+}
+function retain(cache, key, blob) {
+  const limit = (navigator.deviceMemory <= 4 || globalThis.innerWidth < 600 ? 20 : 48) * 1024 * 1024;
+  if (blob.size > limit) return;
+  cache.delete(key);
+  cache.set(key, blob);
+  let bytes = 0;
+  for (const [id, data] of [...cache].reverse()) {
+    bytes += data.size;
+    if (bytes > limit) cache.delete(id);
+  }
+}
+async function readBlock(response, begin, end, size, signal) {
+  if (response.status !== 206 || response.headers.get('Content-Range') !== 'bytes ' + begin + '-' + (end - 1) + '/' + size) {
+    await response.body?.cancel();
+    throw Object.assign(new Error('O arquivo mudou ou a resposta do Drive está incompleta.'), { status: response.status });
+  }
+  let length = 0;
+  const blob = await new Response(
+    response.body.pipeThrough(
+      new TransformStream({
+        transform(chunk, stream) {
+          length += chunk.byteLength;
+          if (length > end - begin) throw new Error('Trecho maior que o solicitado.');
+          stream.enqueue(chunk);
+        },
+      }),
+    ),
+  ).blob();
+  signal.throwIfAborted();
+  if (length !== end - begin) throw new Error('Trecho incompleto do PDF.');
+  return blob;
+}
+
+export function denseManual({ pages, size }) {
+  return Number.isSafeInteger(pages) && pages > 0 && size / pages >= blockSize && size <= 64 * 1024 * 1024;
+}
+
+export async function loadRemotePdf(source, { signal, onProgress, onFailure, progressive = false } = {}) {
+  const hash = source.headers?.['X-Document-Hash'];
+  const cache = sessionCache(source.signal);
+  const key = source.url + ':' + hash + ':' + source.size + ':' + !!navigator.connection?.saveData;
+  const size = source.size;
+  // Em manuais curtos com páginas pesadas, o PDF.js pode solicitar quase
+  // todos os blocos na abertura. Evite repetir a autenticação de cada faixa.
+  const dense = denseManual(source);
+  const ranged = progressive && !dense && hash && Number.isSafeInteger(size) && size > 3 * blockSize && size <= MAX_PDF_READ_BYTES;
+  const session = AbortSignal.any([signal, source.signal].filter(Boolean));
+  session.throwIfAborted();
+  if (hash && cache.has(key)) return loadPdf(cache.get(key), { signal: session });
+  if (ranged) {
+    const pending = new Map();
+    const request = async (begin, end) => {
+      const headers = { ...source.headers, Range: 'bytes=' + begin + '-' + (end - 1) };
+      if (source.refreshToken) {
+        const token = await source.refreshToken();
+        if (!token) throw new Error('Entre novamente para ler o PDF.');
+        headers.Authorization = 'Bearer ' + token;
+      }
+      session.throwIfAborted();
+      const response = await fetch(source.url, { headers, signal: session, cache: 'no-store' });
+      source.onResponse?.(response.status);
+      return response;
+    };
+    // O final contém a tabela de referências e pode conter recursos da capa.
+    // Agregue a última faixa curta em vez de fazer uma requisição só para ela.
+    const tail = (Math.floor(size / blockSize) - (navigator.connection?.saveData ? 1 : 2)) * blockSize;
+    const firstKey = key + ':0';
+    const cachedFirst = cache.get(firstKey);
+    const firstRequest = cachedFirst ? null : request(0, blockSize);
+    // A tabela de referências pode ser lida em paralelo com o cabeçalho.
+    if (!navigator.connection?.saveData && firstRequest) void block(tail).catch(() => {});
+    const response = await firstRequest;
+    if (response && response.status !== 206) {
+      if (response.status === 416) {
+        await response.body?.cancel();
+        return downloadPdf(source, session, onProgress, cache, key, hash);
+      }
+      return downloadPdf(source, session, onProgress, cache, key, hash, response);
+    }
+    const first = response ? await readBlock(response, 0, blockSize, size, session) : cachedFirst;
+    session.throwIfAborted();
+    retain(cache, firstKey, first);
+    source.onSuccess?.();
+    async function block(offset) {
+      const start = Math.min(offset, tail);
+      const id = key + ':' + start;
+      if (cache.has(id)) return cache.get(id).slice(offset - start, offset - start + blockSize);
+      if (!pending.has(id)) {
+        const end = start === tail ? size : start + blockSize;
+        pending.set(
+          id,
+          request(start, end)
+            .then((res) => readBlock(res, start, end, size, session))
+            .then((data) => {
+              session.throwIfAborted();
+              retain(cache, id, data);
+              return data;
+            })
+            .finally(() => pending.delete(id)),
+        );
+      }
+      return (await pending.get(id)).slice(offset - start, offset - start + blockSize);
+    }
+    const file = {
+      size,
+      slice(begin, end) {
+        return {
+          async arrayBuffer() {
+            const parts = [];
+            for (let start = Math.floor(begin / blockSize) * blockSize; start < end; start += blockSize) {
+              parts.push(block(start).then((data) => data.slice(Math.max(0, begin - start), Math.min(data.size, end - start))));
+              if (parts.length % 3 === 0) await Promise.all(parts);
+            }
+            const chunks = await Promise.all(parts);
+            session.throwIfAborted();
+            return new Blob(chunks).arrayBuffer();
+          },
+        };
+      },
+    };
+    return loadPdf(file, { signal: session, initial: new Uint8Array(await first.arrayBuffer()), chunkSize: blockSize, onFailure });
+  }
+  return downloadPdf(source, session, onProgress, cache, key, hash);
+}
+async function downloadPdf(source, signal, onProgress, cache, key, hash, provided) {
   const control = new AbortController();
   const combined = AbortSignal.any([control.signal, ...[source.signal, signal].filter(Boolean)]);
   combined.throwIfAborted();
   // Uma transferência autenticada por abertura. O Blob é efêmero; as faixas
   // seguintes são locais, sem guardar permissões ou copiar o PDF para um ArrayBuffer.
   try {
-    const response = await fetch(source.url, { headers: source.headers, signal: combined, cache: 'no-store' });
+    const response = provided || (await fetch(source.url, { headers: source.headers, signal: combined, cache: 'no-store' }));
+    if (!provided) source.onResponse?.(response.status);
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       const error = Object.assign(new Error(data.error || 'Não foi possível abrir o manual.'), { status: response.status, code: data.code, retryAfter: data.retryAfter });
@@ -86,6 +226,8 @@ export async function loadRemotePdf(source, { signal, onProgress } = {}) {
     );
     const blob = await new Response(bounded, { headers: { 'Content-Type': 'application/pdf' } }).blob();
     combined.throwIfAborted();
+    source.onDownloaded?.();
+    if (hash) retain(cache, key, blob);
     return await loadPdf(blob, { signal: combined });
   } finally {
     control.abort();

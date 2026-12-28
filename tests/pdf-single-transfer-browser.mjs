@@ -19,6 +19,11 @@ try {
   await context.route('**/*', (r) => (['127.0.0.1', 'localhost'].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
   await context.route('**/js/app.js', (r) => r.fulfill({ contentType: 'text/javascript', body: '' }));
   await context.route('**/__pdf_fixture/*', async (r) => {
+    if (r.request().url().endsWith('/ranges')) {
+      const [, start, end] = /bytes=(\d+)-(\d+)/.exec(r.request().headers().range).map(Number);
+      requests.push({ start, end });
+      return r.fulfill({ status: 206, headers: { 'Content-Range': 'bytes ' + start + '-' + end + '/' + real.length }, body: real.subarray(start, end + 1) }).catch(() => {});
+    }
     requests.push({ path: new URL(r.request().url()).pathname, range: r.request().headers().range || null });
     if (r.request().url().endsWith('/slow')) await new Promise((resolve) => setTimeout(resolve, 600));
     await r.fulfill({ contentType: 'application/pdf', body: r.request().url().endsWith('/extra') ? extraBytes : real }).catch(() => {});
@@ -40,10 +45,10 @@ try {
     };
     globalThis.testController = new AbortController();
     globalThis.testErrors = [];
-    const repository = {
+    const repository = (globalThis.testRepository = {
       session: { canRead: true },
       getManualSource: async (g) => ({ url: `/__pdf_fixture/${globalThis.slowDownload ? 'slow' : g.documentId}`, headers: { Authorization: 'Bearer fixture' }, signal: globalThis.testController.signal }),
-    };
+    });
     globalThis.testReader = createReader({ repository, getProgress: () => null, saveProgress: () => {}, onError: (e) => globalThis.testErrors.push(e.message) });
   });
   const ready = () =>
@@ -110,6 +115,33 @@ try {
     await page.locator('#reader-close').click();
     assert.equal(await page.locator('#reader-pages canvas').count(), 0);
   }
+  assert(requests.every((r) => r.range === null));
+  requests.length = 0;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(async (size) => {
+    window.originalSource = testRepository.getManualSource;
+    testRepository.getManualSource = async () => ({ url: '/__pdf_fixture/ranges', size, headers: { 'X-Document-Hash': 'a'.repeat(64) }, signal: testController.signal });
+    await testReader.open(testGame);
+  }, real.length);
+  await ready();
+  const received = requests.reduce((sum, r) => sum + r.end - r.start + 1, 0);
+  console.log('Primeira página, bytes solicitados:', received, 'de', real.length);
+  assert(received < real.length);
+  await page.locator('#page-number').fill('22');
+  await page.locator('#page-number').dispatchEvent('change');
+  await ready();
+  await page.evaluate(async () => {
+    await testReader.close();
+  });
+  const cold = requests.length;
+  await page.evaluate(() => testReader.open(testGame));
+  await ready();
+  assert(requests.length - cold < cold, 'A reabertura deve aproveitar blocos da sessão');
+  await page.evaluate(async () => {
+    await testReader.close();
+    testRepository.getManualSource = originalSource;
+  });
+  requests.length = 0;
   const slowRequest = page.waitForRequest('**/__pdf_fixture/slow');
   await page.evaluate(() => {
     globalThis.slowDownload = true;
@@ -126,7 +158,20 @@ try {
   assert(requests.every((r) => r.range === null));
   assert.deepEqual(await page.evaluate(() => testErrors), []);
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ realPdfBytes: real.length, pages: [1, 11, 22], viewports: [1440, 768, 390], oneMediaGetPerOpen: true, zoom: true, scroll: true, separateDocuments: true, abortedDownloadDoesNotReopen: true, rangeRequests: 0 }));
+  console.log(
+    JSON.stringify({
+      realPdfBytes: real.length,
+      pages: [1, 11, 22],
+      viewports: [1440, 768, 390],
+      legacySingleTransfer: true,
+      zoom: true,
+      scroll: true,
+      separateDocuments: true,
+      abortedDownloadDoesNotReopen: true,
+      progressiveFirstPageBytes: received,
+      coldRequests: cold,
+    }),
+  );
 } finally {
   await browser.close();
 }

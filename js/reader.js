@@ -1,9 +1,9 @@
 import { findDocument, documentGame, primaryDocumentId, gameDocuments, documentName } from './documents.js';
 import { fileErrorMessage } from './file-errors.js';
-import { loadPdf, loadRemotePdf, pdfLibrary } from './pdf.js';
+import { denseManual, loadPdf, loadRemotePdf, pdfLibrary } from './pdf.js';
 import { pdfSearchText, pdfSearchMatches } from './pdf-search.js';
 
-export function createReader({ repository, getProgress, saveProgress, onError }) {
+export function createReader({ repository, getProgress, saveProgress, onAsk, onError }) {
   const el = (id) => document.getElementById(id);
   const reader = el('reader'),
     stage = el('reader-stage'),
@@ -13,6 +13,7 @@ export function createReader({ repository, getProgress, saveProgress, onError })
   let pdf = null,
     game = null,
     sourceGame = null,
+    direction = 0,
     pageNumber = 1,
     zoom = 1;
   let generation = 0,
@@ -30,12 +31,93 @@ export function createReader({ repository, getProgress, saveProgress, onError })
     matchIndex = -1,
     searchedQuery = '',
     textCache = new Map();
-  const progressKey = () => (game.documentId && game.documentId !== 'main' ? `${game.id}:${game.documentId}` : game.id);
+  const progressKey = (view = game) => (view.documentId && view.documentId !== 'main' ? `${view.id}:${view.documentId}` : view.id);
   function status(text) {
     el('reader-status').textContent = text;
     el('reader-status').hidden = !text;
   }
+  let citation, preview, timing;
+  function startTiming() {
+    if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) return null;
+    const start = performance.now(),
+      values = { pedidos: 0 };
+    const mark = (name) => {
+      values[name] ??= Math.round(performance.now() - start);
+    };
+    return {
+      mark,
+      track(source) {
+        return {
+          ...source,
+          onResponse(status) {
+            values.pedidos++;
+            values.status = status;
+            mark('primeiraResposta');
+          },
+          onDownloaded: () => mark('downloadCompleto'),
+        };
+      },
+      finish(reused) {
+        mark('paginaVisivel');
+        console.info('[Acervo PDF] Tempos desde a abertura (ms)', { ...values, imagemReutilizada: reused });
+      },
+    };
+  }
+  function clearPreview() {
+    if (!preview) return;
+    preview.remove();
+    preview = null;
+    pages.removeAttribute('data-preview');
+  }
+  async function previewCover(target, doc, opening) {
+    if (doc.id !== 'main' || doc.id !== primaryDocumentId(target) || doc.documentType === 'expansao' || !/^Primeira página do (novo )?PDF$/i.test(target.sources?.cover?.source || '') || !repository.getCoverURL) return;
+    try {
+      const src = await repository.getCoverURL(target);
+      if (!src || opening !== sequence) return;
+      const image = new Image();
+      image.alt = 'Prévia da primeira página';
+      image.className = 'reader-preview';
+      image.src = src;
+      await image.decode();
+      if (opening !== sequence || !repository.session.canRead || pageNumber !== 1 || entries[0]?.page.dataset.painted || entries[0]?.failed) return;
+      timing?.mark('previa');
+      preview = image;
+      pages.dataset.preview = 'true';
+      (entries[0]?.page || pages).prepend(image);
+      if (entries.length) entries[0].label.textContent = 'Página 1 · Prévia enquanto o PDF carrega';
+    } catch {
+      // A leitura independe da disponibilidade da capa.
+    }
+  }
+  const ask = el('reader-ask');
+  let pressed, lastSavedPage;
+  function updateSession(session) {
+    if (!session.canRead || preparation?.uid !== session.user?.uid) cancelPreparation();
+    if (!session.canRead) useSession(null);
+    ask.hidden = !onAsk || !session.canAskRules || !session.canRead;
+  }
+  function selectedPassage() {
+    const range = window.getSelection();
+    const shell = range?.anchorNode?.parentElement?.closest('.reader-page-shell');
+    if (!shell || !pages.contains(shell) || !shell.contains(range.focusNode)) return null;
+    const selection = range.toString().trim().slice(0, 600);
+    return selection ? { selection, page: Number(shell.dataset.pageNumber) } : null;
+  }
+  ask.onpointerdown = () => {
+    pressed = selectedPassage();
+  };
+  ask.onpointercancel = () => {
+    pressed = null;
+  };
+  ask.onmousedown = (event) => event.preventDefault();
+  ask.onclick = () => {
+    if (!pdf || !onAsk || !repository.session.canAskRules) return;
+    const ref = pressed || selectedPassage() || { selection: '', page: pageNumber };
+    pressed = null;
+    onAsk(sourceGame, { documentId: game.documentId, sourceHash: game.manual.sha256, ...ref });
+  };
   function controls() {
+    ask.disabled = !pdf;
     const total = pdf?.numPages || 0;
     el('page-number').value = pageNumber;
     el('page-number').max = total || 1;
@@ -52,12 +134,117 @@ export function createReader({ repository, getProgress, saveProgress, onError })
   }
   function remember() {
     clearTimeout(progressTimer);
-    if (game && pdf) saveProgress(progressKey(), { page: pageNumber, total: pdf.numPages, lastRead: Date.now() });
+    if (game && pdf && lastSavedPage !== pageNumber) {
+      lastSavedPage = pageNumber;
+      saveProgress(progressKey(), { page: pageNumber, total: pdf.numPages, lastRead: Date.now() });
+    }
+  }
+  // Reutilize pixels já desenhados somente na mesma sessão, versão e escala.
+  const painted = new Map();
+  let preparation;
+  const pendingPaint = new WeakMap();
+  function cancelPreparation() {
+    const job = preparation;
+    if (!job) return;
+    preparation = null;
+    clearTimeout(job.expiry);
+    job.control.abort();
+    job.task?.cancel();
+    void job.loaded?.then((doc) => doc?.destroy()).catch(() => {});
+  }
+  function paintSize(viewport, mobile) {
+    const budget = navigator.deviceMemory <= 4 || mobile ? 3000000 : 6000000;
+    const dpi = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(budget / (viewport.width * viewport.height)));
+    return { width: Math.ceil(viewport.width * dpi), height: Math.ceil(viewport.height * dpi), dpi };
+  }
+  function draw(page, canvas, viewport, dpi) {
+    return page.render({ canvasContext: canvas.getContext('2d'), viewport, transform: dpi === 1 ? null : [dpi, 0, 0, dpi, 0, 0], background: '#ffffff' });
+  }
+  function prepare(target, documentId = primaryDocumentId(target)) {
+    if (!reader.hidden || !repository.session.canRead || !repository.getManualSource || document.hidden || window.innerWidth < 1160 || navigator.deviceMemory <= 4 || navigator.connection?.saveData || /2g|3g/.test(navigator.connection?.effectiveType))
+      return;
+    const doc = findDocument(target, documentId);
+    if (!doc?.manual.sha256 || !denseManual(doc.manual)) return;
+    const view = documentGame(target, doc);
+    const number = getProgress(progressKey(view))?.page || 1;
+    const key = JSON.stringify([view.id, doc.id, view.manual.sha256, number]);
+    if (preparation?.key === key) return;
+    cancelPreparation();
+    for (const cached of painted.keys()) {
+      const [id, document, hash, page] = JSON.parse(cached);
+      if (id === view.id && document === doc.id && hash === view.manual.sha256 && page === number) return;
+    }
+    const job = (preparation = { key, view, uid: repository.session.user?.uid, control: new AbortController() });
+    job.expiry = setTimeout(cancelPreparation, 30000);
+    void pdfLibrary().catch(() => {});
+    job.loaded = (async () => {
+      const source = (job.source = await repository.getManualSource(view));
+      job.control.signal.throwIfAborted();
+      if (!source?.signal || source.signal.aborted || !denseManual(source)) return null;
+      source.signal.addEventListener(
+        'abort',
+        () => {
+          if (preparation === job) cancelPreparation();
+        },
+        { once: true, signal: job.control.signal },
+      );
+      return loadRemotePdf(source, { signal: job.control.signal, onProgress: (...args) => job.progress?.(...args) });
+    })().catch(() => null);
+    void job.loaded
+      .then(async (pdfDoc) => {
+        if (preparation !== job) return;
+        if (!pdfDoc) return cancelPreparation();
+        const page = await pdfDoc.getPage(number);
+        if (preparation !== job) return;
+        const viewport = page.getViewport({ scale: 1100 / page.getViewport({ scale: 1 }).width });
+        const { width, height, dpi } = paintSize(viewport, false);
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const task = (job.task = draw(page, canvas, viewport, dpi));
+        pendingPaint.set(pdfDoc, { number, canvas, task });
+        await task.promise;
+      })
+      .catch(() => {
+        if (preparation === job) cancelPreparation();
+      });
+  }
+  let sessionSignal;
+  function dropPainted() {
+    for (const canvas of painted.values()) canvas.width = canvas.height = 0;
+    painted.clear();
+  }
+  function useSession(signal) {
+    if (sessionSignal === signal) return;
+    sessionSignal?.removeEventListener('abort', dropPainted);
+    dropPainted();
+    sessionSignal = signal;
+    signal?.addEventListener('abort', dropPainted, { once: true });
+  }
+  function stash(entry) {
+    if (!entry.paintKey || !entry.canvas.width || !sessionSignal || sessionSignal.aborted || !repository.session.canRead) return;
+    const budget = stage.clientWidth < 600 || navigator.deviceMemory <= 4 ? 1500000 : 4000000;
+    const canvas = entry.canvas;
+    if (canvas.width * canvas.height > budget) return;
+    entry.canvas = canvas.cloneNode(false);
+    entry.canvas.width = entry.canvas.height = 0;
+    canvas.replaceWith(entry.canvas);
+    painted.set(entry.paintKey, canvas);
+    let pixels = 0;
+    for (const [key, item] of [...painted].reverse()) {
+      pixels += item.width * item.height;
+      if (pixels > budget) {
+        item.width = item.height = 0;
+        painted.delete(key);
+      }
+    }
   }
   function release(entry, keepImage = false) {
     entry.task?.cancel();
     entry.textTask?.cancel();
     if (!keepImage) {
+      stash(entry);
+      entry.paintKey = null;
       entry.canvas.width = entry.canvas.height = 0;
       entry.page.removeAttribute('data-painted');
     }
@@ -112,6 +299,9 @@ export function createReader({ repository, getProgress, saveProgress, onError })
     if (search.hidden || !pendingMatch || matches[matchIndex] !== pendingMatch || pendingMatch.page !== entry.number) return;
     const span = entry.textLayer?.textDivs[pendingMatch.first.item];
     if (span) {
+      const bounds = stage.getBoundingClientRect(),
+        rect = span.getBoundingClientRect();
+      if (rect.left < bounds.left || rect.right > bounds.right) stage.scrollLeft += rect.left - bounds.left - 20;
       stage.scrollTop += span.getBoundingClientRect().top - stage.getBoundingClientRect().top - 80;
       pendingMatch = null;
     }
@@ -123,7 +313,9 @@ export function createReader({ repository, getProgress, saveProgress, onError })
     pumping = token;
     try {
       while (token === generation && source === pdf) {
-        const entry = entries.filter((item) => item.wanted && !item.ready && !item.failed).sort((a, b) => Number(b.visible) - Number(a.visible) || Math.abs(a.number - pageNumber) - Math.abs(b.number - pageNumber))[0];
+        const entry = entries
+          .filter((item) => item.wanted && !item.ready && !item.failed)
+          .sort((a, b) => Number(b.visible) - Number(a.visible) || Math.abs(a.number - pageNumber) - Math.abs(b.number - pageNumber) || direction * (b.number - a.number))[0];
         if (!entry) break;
         let buffer;
         try {
@@ -135,33 +327,64 @@ export function createReader({ repository, getProgress, saveProgress, onError })
           sizeEntry(entry);
           const viewport = page.getViewport({ scale: entry.scale });
           // Até ~24 MB por canvas; apenas páginas visíveis e vizinhas têm pixels alocados.
-          const dpi = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(6_000_000 / (viewport.width * viewport.height)));
+          const { width, height, dpi } = paintSize(viewport, stage.clientWidth < 600);
           // Preserve a imagem anterior até a nova resolução estar completa.
-          buffer = entry.canvas.cloneNode(false);
-          buffer.width = Math.ceil(viewport.width * dpi);
-          buffer.height = Math.ceil(viewport.height * dpi);
+          const key = game.manual.sha256 && JSON.stringify([game.id, game.documentId, game.manual.sha256, entry.number, width, height]);
+          buffer = painted.get(key);
+          const warm = pendingPaint.get(source);
+          if (warm) {
+            pendingPaint.delete(source);
+            if (!buffer && warm.number === entry.number && warm.canvas.width === width && warm.canvas.height === height) {
+              entry.task = warm.task;
+              await warm.task.promise;
+              buffer = warm.canvas;
+              if (entry.canvas.id) buffer.id = entry.canvas.id;
+              buffer.setAttribute('aria-label', entry.canvas.getAttribute('aria-label'));
+            } else warm.task.cancel();
+          }
+          const reused = !!buffer;
+          if (reused) painted.delete(key);
+          else {
+            buffer = entry.canvas.cloneNode(false);
+            buffer.width = width;
+            buffer.height = height;
+          }
           entry.page.style.setProperty('--scale-factor', entry.scale);
           entry.page.style.setProperty('--total-scale-factor', entry.scale);
           entry.page.style.setProperty('--user-unit', page.userUnit || 1);
-          entry.task = page.render({ canvasContext: buffer.getContext('2d'), viewport, transform: dpi === 1 ? null : [dpi, 0, 0, dpi, 0, 0], background: '#ffffff' });
-          await entry.task.promise;
+          if (!reused) {
+            entry.task = draw(page, buffer, viewport, dpi);
+            await entry.task.promise;
+          }
           if (token !== generation || !entry.wanted) continue;
           entry.canvas.replaceWith(buffer);
           entry.canvas.width = entry.canvas.height = 0;
+          entry.paintKey = key;
           entry.canvas = buffer;
+          entry.page.dataset.reused = String(reused);
           buffer = null;
           entry.page.dataset.painted = 'true';
+          if (timing && entry.number === pageNumber) {
+            timing.finish(reused);
+            timing = null;
+          }
+          if (entry.number === 1 && preview) {
+            clearPreview();
+            entry.label.textContent = 'Página 1';
+          }
           const pdfjs = await pdfLibrary();
           if (token !== generation || !entry.wanted) continue;
           entry.textTask = entry.textLayer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: entry.layer, viewport });
           await entry.textTask.render();
           if (token !== generation || !entry.wanted) continue;
           entry.ready = true;
+          locateCitation(entry);
           entry.page.dataset.rendered = 'true';
           highlight();
           positionMatch(entry);
         } catch (error) {
           if (!['RenderingCancelledException', 'AbortException', 'AbortError'].includes(error.name) && token === generation && entry.wanted) {
+            if (entry.number === 1) clearPreview();
             entry.failed = true;
             entry.page.dataset.failed = 'true';
             entry.label.textContent = `Página ${entry.number} · não foi possível exibir. Reabra o manual para tentar novamente.`;
@@ -185,6 +408,7 @@ export function createReader({ repository, getProgress, saveProgress, onError })
     const bounds = stage.getBoundingClientRect(),
       visible = [],
       marker = bounds.top + Math.min(150, stage.clientHeight / 4);
+    const previousPage = pageNumber;
     let current;
     for (const entry of entries) {
       const rect = entry.shell.getBoundingClientRect();
@@ -199,8 +423,20 @@ export function createReader({ repository, getProgress, saveProgress, onError })
       clearTimeout(progressTimer);
       progressTimer = setTimeout(remember, 200);
     }
+    if (pageNumber !== 1 && preview) {
+      clearPreview();
+      entries[0].label.textContent = 'Página 1';
+    }
+    // Uma página pesada fora da tela não deve bloquear a página solicitada.
+    const active = entries[pageNumber - 1];
+    if (active?.visible && !active.ready) {
+      for (const entry of entries) if (!entry.visible && entry.task) entry.task.cancel();
+    }
     const needed = new Set(visible.flatMap((entry) => [entry.number - 1, entry.number, entry.number + 1]));
     if (!needed.size) needed.add(pageNumber);
+    if (game.manual.size / pdf.numPages >= 4 * 1024 * 1024 && !entries[0].visible && !entries[0].ready) needed.delete(1);
+    if (previousPage !== pageNumber) direction = Math.sign(pageNumber - previousPage);
+    if (direction && visible.length && needed.size < 5 && zoom <= 1 && navigator.deviceMemory >= 8 && !navigator.connection?.saveData) needed.add(direction > 0 ? visible.at(-1).number + 2 : visible[0].number - 2);
     for (const entry of entries) {
       const wanted = needed.has(entry.number);
       if (!wanted && entry.wanted) release(entry);
@@ -233,7 +469,9 @@ export function createReader({ repository, getProgress, saveProgress, onError })
   }
   function goToPage(next) {
     if (!pdf || !entries.length) return;
-    pageNumber = Math.max(1, Math.min(pdf.numPages, Number.parseInt(next, 10) || 1));
+    const destination = Math.max(1, Math.min(pdf.numPages, Number.parseInt(next, 10) || 1));
+    if (destination !== pageNumber) direction = Math.sign(destination - pageNumber);
+    pageNumber = destination;
     stage.scrollTop = entries[pageNumber - 1].shell.offsetTop;
     controls();
     refreshVisible();
@@ -242,6 +480,19 @@ export function createReader({ repository, getProgress, saveProgress, onError })
   function searchStatus(text) {
     el('reader-search-status').textContent = text;
     el('reader-search-prev').disabled = el('reader-search-next').disabled = !matches.length;
+  }
+  function locateCitation(entry) {
+    if (!citation || !entry?.ready || entry.number !== citation.page) return;
+    const query = citation.quote.trim().split(/\s+/).slice(0, 14).join(' ').slice(0, 160);
+    citation = null;
+    const text = pdfSearchText(entry.textLayer.textDivs.map((div) => ({ str: div.textContent })));
+    const found = pdfSearchMatches(text, query);
+    toggleSearch(false);
+    input.value = query;
+    toggleSearch(true);
+    matches = found.map((match) => ({ ...match, page: entry.number }));
+    if (matches.length) showMatch(0);
+    else searchStatus('Página aberta. Trecho sem correspondência exata.');
   }
   function showMatch(next) {
     if (!matches.length) return;
@@ -278,6 +529,7 @@ export function createReader({ repository, getProgress, saveProgress, onError })
             data = await page.getTextContent();
           content = pdfSearchText(data.items.filter((item) => typeof item.str === 'string'));
           if (token !== searchSequence || source !== pdf) return;
+          if (textCache.size >= 40) textCache.delete(textCache.keys().next().value);
           textCache.set(number, content);
           if (!entries[number - 1]?.wanted) page.cleanup();
         }
@@ -323,7 +575,9 @@ export function createReader({ repository, getProgress, saveProgress, onError })
     refreshVisible();
   }
   async function close({ switching = false } = {}) {
+    cancelPreparation();
     remember();
+    clearPreview();
     controller?.abort();
     ++sequence;
     ++generation;
@@ -356,17 +610,18 @@ export function createReader({ repository, getProgress, saveProgress, onError })
       else if (!document.querySelector('dialog[open]')) el('hero-main')?.focus({ preventScroll: true });
       returnFocus = null;
     }
+    timing = null;
     const previous = pdf;
     pdf = null;
     // Outra abertura tem canvases próprios e não precisa aguardar uma tarefa
     // de uma página cujo worker acabou de ser destruído.
     pumping = null;
-    game = sourceGame = null;
+    game = sourceGame = citation = pressed = lastSavedPage = null;
     pages.replaceChildren();
     el('reader-document').replaceChildren();
     el('reader-document-picker').hidden = true;
     el('reader-title').textContent = el('reader-subtitle').textContent = '';
-    await previous?.destroy().catch(() => {});
+    void previous?.destroy().catch(() => {});
   }
   el('reader-close').onclick = () => void close();
   reader.addEventListener('cancel', (event) => {
@@ -493,7 +748,7 @@ export function createReader({ repository, getProgress, saveProgress, onError })
     searchTimer = setTimeout(() => void runSearch(), 300);
   };
   document.addEventListener('keydown', (event) => {
-    if (reader.hidden) return;
+    if (reader.hidden || el('guide-dialog')?.open) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
       event.preventDefault();
       toggleSearch(true);
@@ -525,14 +780,39 @@ export function createReader({ repository, getProgress, saveProgress, onError })
   );
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
-    if (!reader.hidden) resizeTimer = setTimeout(() => {
-      if (layoutWidth === availableWidth()) refreshVisible();
-      else requestRender();
-    }, 180);
+    if (!reader.hidden)
+      resizeTimer = setTimeout(() => {
+        if (layoutWidth === availableWidth()) refreshVisible();
+        else requestRender();
+      }, 180);
   });
   const api = {
+    prepare,
+    cancelPreparation,
     close,
+    updateSession,
     revokeMissing(games) {
+      const view = preparation?.view;
+      if (
+        view &&
+        findDocument(
+          games.find((item) => item.id === view.id),
+          view.documentId,
+        )?.manual.sha256 !== view.manual.sha256
+      )
+        cancelPreparation();
+      for (const key of painted.keys()) {
+        const [id, doc, hash] = JSON.parse(key);
+        if (
+          findDocument(
+            games.find((item) => item.id === id),
+            doc,
+          )?.manual.sha256 !== hash
+        ) {
+          dropPainted();
+          break;
+        }
+      }
       if (!game) return;
       const latest = findDocument(
         games.find((item) => item.id === game.id),
@@ -543,7 +823,8 @@ export function createReader({ repository, getProgress, saveProgress, onError })
         onError(Object.assign(new Error('O PDF foi atualizado ou removido. Reabra o documento.'), { status: 409 }));
       }
     },
-    async open(nextGame, { page, documentId = primaryDocumentId(nextGame), sourceHash } = {}) {
+    async open(nextGame, { page, documentId = primaryDocumentId(nextGame), sourceHash, quote } = {}) {
+      updateSession(repository.session);
       if (!repository.session.canRead) {
         onError(new Error('Entre com uma conta aprovada.'));
         return;
@@ -551,6 +832,12 @@ export function createReader({ repository, getProgress, saveProgress, onError })
       const doc = findDocument(nextGame, documentId);
       if (!doc || (sourceHash && doc.manual.sha256 !== sourceHash)) {
         onError(new Error('Esta referência pertence a outra versão do PDF.'));
+        return;
+      }
+      if (pdf && game?.id === nextGame.id && game.documentId === doc.id && game.manual.sha256 === doc.manual.sha256 && page) {
+        citation = quote ? { page, quote } : null;
+        goToPage(page);
+        locateCitation(entries[page - 1]);
         return;
       }
       if (!reader.hidden) {
@@ -566,10 +853,18 @@ export function createReader({ repository, getProgress, saveProgress, onError })
         reader.showModal();
       }
       const opening = ++sequence;
+      timing = startTiming();
       controller?.abort();
-      const control = (controller = new AbortController());
       game = documentGame(nextGame, doc);
+      const requestedPage = (Number.isInteger(page) ? page : getProgress(progressKey())?.page) || 1;
+      const job = preparation?.key === JSON.stringify([game.id, doc.id, game.manual.sha256, requestedPage]) ? preparation : null;
+      if (job) {
+        preparation = null;
+        clearTimeout(job.expiry);
+      } else cancelPreparation();
+      const control = (controller = job?.control || new AbortController());
       sourceGame = nextGame;
+      citation = quote ? { page, quote } : null;
       const selector = el('reader-document');
       selector.replaceChildren(
         ...gameDocuments(nextGame).map((document) => {
@@ -581,6 +876,7 @@ export function createReader({ repository, getProgress, saveProgress, onError })
       );
       selector.value = doc.id;
       el('reader-document-picker').hidden = gameDocuments(nextGame).length < 2;
+      direction = 0;
       zoom = 1;
       pageNumber = 1;
       stage.scrollTop = stage.scrollLeft = 0;
@@ -588,6 +884,7 @@ export function createReader({ repository, getProgress, saveProgress, onError })
       status('Carregando o manual…');
       controls();
       el('reader-close').focus();
+      if (requestedPage === 1) void previewCover(nextGame, doc, opening);
       try {
         // Carregue o motor em paralelo à autenticação e ao download.
         void pdfLibrary().catch(() => {});
@@ -595,22 +892,42 @@ export function createReader({ repository, getProgress, saveProgress, onError })
         const onProgress = (received, total) => {
           if (opening !== sequence || performance.now() - lastUpdate < 250) return;
           lastUpdate = performance.now();
-          const amount = total > 0 ? Math.min(100, Math.floor(received * 100 / total)) + '%' : (received / 1048576).toFixed(1).replace('.', ',') + ' MB';
+          const amount = total > 0 ? Math.min(100, Math.floor((received * 100) / total)) + '%' : (received / 1048576).toFixed(1).replace('.', ',') + ' MB';
           status('Baixando o manual… ' + amount);
         };
+        if (job) job.progress = onProgress;
+        const prepared = job && (await job.loaded);
+        if (opening !== sequence) return void prepared?.destroy().catch(() => {});
         const view = game,
-          source = repository.getManualSource ? await repository.getManualSource(view) : null;
+          source = prepared ? job.source : repository.getManualSource ? await repository.getManualSource(view) : null;
         if (opening !== sequence) return;
-        const loaded = source ? await loadRemotePdf(source, { signal: control.signal, onProgress }) : await loadPdf(await repository.getManual(view, { signal: control.signal }), { signal: control.signal });
+        timing?.mark('preparacao');
+        useSession(source?.signal);
+        const loaded =
+          prepared ||
+          (source
+            ? await loadRemotePdf(timing?.track(source) || source, {
+                signal: control.signal,
+                onProgress,
+                progressive: true,
+                onFailure(error) {
+                  if (opening !== sequence || control.signal.aborted) return;
+                  status('A leitura foi interrompida. Reabra o manual para continuar.');
+                  onError(error);
+                },
+              })
+            : await loadPdf(await repository.getManual(view, { signal: control.signal }), { signal: control.signal }));
         if (opening !== sequence) {
           await loaded.destroy();
           return;
         }
+        timing?.mark('pdfAberto');
         pdf = loaded;
-        const destination = Math.min(pdf.numPages, Math.max(1, (Number.isInteger(page) ? page : getProgress(progressKey())?.page) || 1));
+        const destination = Math.min(pdf.numPages, Math.max(1, requestedPage));
         status('Preparando a página ' + destination + '…');
         const first = await pdf.getPage(destination);
         if (opening !== sequence) return;
+        timing?.mark('inicioDaPagina');
         const base = first.getViewport({ scale: 1 });
         const fragment = document.createDocumentFragment();
         layoutWidth = availableWidth();
@@ -640,12 +957,19 @@ export function createReader({ repository, getProgress, saveProgress, onError })
           sizeEntry(entry);
           return entry;
         });
+        if (preview) {
+          entries[0].page.prepend(preview);
+          entries[0].label.textContent = 'Página 1 · Prévia enquanto o PDF carrega';
+        }
         pages.append(fragment);
         status('');
         goToPage(destination);
         if (!search.hidden && input.value.trim()) void runSearch();
       } catch (error) {
         if (opening === sequence) {
+          clearPreview();
+          ++sequence;
+          timing = null;
           status(fileErrorMessage(error));
           onError(error);
         }

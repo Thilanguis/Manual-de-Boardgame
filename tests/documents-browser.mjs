@@ -371,6 +371,14 @@ try {
   await page.locator('#guide-search').fill('Geleiras');
   await page.waitForFunction(() => document.querySelector('#guide-content').dataset.query === 'Geleiras');
   assert.doesNotMatch(await page.locator('#guide-content').textContent(), /Ilha do Norte/);
+  await page.locator('.guide-combine summary').click();
+  await page.locator('.guide-combine').getByLabel('Ilha do Norte', {exact:true}).check();
+  await page.locator('.guide-combine').getByLabel('Ilha do Sul', {exact:true}).check();
+  await page.locator('.rule-result').first().waitFor();
+  assert.match(await page.locator('.guide-game .cover-switch span').textContent(), /2 expansões/);
+  assert.match(await page.locator('#guide-content').textContent(), /Ilha do Norte/);
+  await chooseEdition(/Jogo base/);
+  await page.waitForFunction(()=>!document.querySelector('.guide-combine input:checked'));
   await chooseEdition(/Ilha do Norte/);
   await page.locator('.rule-result').first().waitFor();
   assert.match(await page.locator('#guide-content').textContent(), /Ilha do Norte/);

@@ -45,6 +45,7 @@ test('assistente exige protocolo próprio e JWT e informa limite do provedor sem
     await assert.rejects(create().askRules({ id: 'game' }, { question: 'Como atacar?' }), (error) => error.code === 'assistant/server-update' && error.status === 426);
     assert.equal(calls, 0);
     protocol = true;
+    for (const context of [{selection:"Passagem"}, {expansionIds:["exp"]}]) await assert.rejects(create().askRules({id:"game"}, {question:"Como atacar?",context}), e=>e.status===426);
     await assert.rejects(create().askRules({ id: 'game' }, { question: 'Como atacar?' }), (e) => e.status === 429 && e.reason === 'provider-rate-limit' && /provedor Gemini/.test(e.message));
     assert.equal(calls, 1);
   } finally {

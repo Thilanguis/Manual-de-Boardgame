@@ -154,12 +154,100 @@ function writePreferences(type, value) {
     showNotice('Não foi possível guardar suas preferências neste navegador.');
   }
 }
+let syncUid, stopSync, syncGeneration = 0, syncWarning = false, retrySync;
+function syncFailure(uid, error) {
+  if (uid !== syncUid) return;
+  const generation = syncGeneration;
+  stopSync?.();
+  stopSync = null;
+  clearTimeout(retrySync);
+  retrySync = setTimeout(() => {
+    if (generation !== syncGeneration || state.session.user?.uid !== uid || !state.session.canRead) return;
+    syncUid = undefined;
+    syncLibrary(state.session);
+  }, 60000);
+  if (syncWarning) return;
+  syncWarning = true;
+  showNotice(error?.code === 'permission-denied'
+    ? 'O servidor não autorizou a sincronização. Favoritos e leitura continuam salvos neste dispositivo.'
+    : 'Não foi possível sincronizar favoritos e leitura. As alterações ficam neste dispositivo.');
+}
+function pushState(id, patch) {
+  const uid = syncUid;
+  const generation = syncGeneration;
+  if (!uid || !stopSync) return;
+  repository.saveLibraryState(uid, id, patch).then(() => {
+    if (generation !== syncGeneration || uid !== state.session.user?.uid || typeof patch.favorite !== 'boolean') return;
+    const pending = readPreferences('favorite-pending');
+    if (pending[id] === patch.favorite) {
+      delete pending[id];
+      writePreferences('favorite-pending', pending);
+    }
+  }).catch(error => {
+    if (generation === syncGeneration) syncFailure(uid, error);
+  });
+}
+function syncLibrary(session) {
+  const uid = session.canRead && repository?.watchLibraryState ? session.user?.uid : undefined;
+  if (syncUid === uid) return;
+  const generation = ++syncGeneration;
+  clearTimeout(retrySync);
+  stopSync?.();
+  syncUid = uid;
+  if (!uid) {
+    syncWarning = false;
+    return;
+  }
+  let initial = true;
+  stopSync = repository.watchLibraryState(uid, records => {
+    if (generation !== syncGeneration || syncUid !== uid || state.session.user?.uid !== uid || !state.session.canRead) return;
+    syncWarning = false;
+    const favorites = new Set(readPreferences('favorites')), reading = readPreferences('reading');
+    const pending = readPreferences('favorite-pending');
+    let changed = false, moved = false;
+    for (const [id, record] of records) {
+      if (!Object.hasOwn(pending, id) && typeof record.favorite === 'boolean' && favorites.has(id) !== record.favorite) {
+        if (record.favorite) favorites.add(id);
+        else favorites.delete(id);
+        changed = true;
+      }
+      if (record.reading && (!reading[id] || record.reading.lastRead > reading[id].lastRead)) {
+        reading[id] = record.reading;
+        moved = true;
+      }
+    }
+    if (initial) {
+      initial = false;
+      for (const id of new Set([...favorites, ...Object.keys(reading), ...Object.keys(pending)])) {
+        const remote = records.get(id), patch = {};
+        if (Object.hasOwn(pending, id)) patch.favorite = pending[id];
+        else if (favorites.has(id) && remote?.favorite === undefined) patch.favorite = true;
+        if (reading[id] && (!remote?.reading || reading[id].lastRead > remote.reading.lastRead)) patch.reading = reading[id];
+        if (Object.keys(patch).length) pushState(id, patch);
+      }
+    }
+    if (changed) {
+      writePreferences('favorites', [...favorites]);
+      renderGrid();
+      if (state.selected) renderFavorite();
+    }
+    if (moved) {
+      writePreferences('reading', reading);
+      renderRecent();
+    }
+  }, error => {
+    if (generation !== syncGeneration) return;
+    syncFailure(uid, error);
+  });
+}
 function getProgress(id) {
   return readPreferences('reading')[id];
 }
 function saveProgress(id, progress) {
   const reading = readPreferences('reading');
+  if (reading[id]?.page === progress.page && reading[id]?.total === progress.total && progress.lastRead - reading[id].lastRead < 10000) return;
   reading[id] = progress;
+  pushState(id, {reading: progress});
   writePreferences('reading', reading);
   const dismissed = readPreferences('reading-dismissed');
   if (dismissed[id]) {
@@ -172,6 +260,8 @@ function toggleFavorite(id) {
   const favorites = readPreferences('favorites');
   const next = favorites.includes(id) ? favorites.filter((value) => value !== id) : [...favorites, id];
   writePreferences('favorites', next);
+  if (repository?.watchLibraryState) writePreferences('favorite-pending', { ...readPreferences('favorite-pending'), [id]: next.includes(id) });
+  pushState(id, {favorite: next.includes(id)});
   renderGrid();
   if (state.selected?.id === id) renderFavorite();
 }
@@ -337,11 +427,11 @@ function renderGrid(filterChanged = false) {
     button.onclick = () => {
       void visitHeroFromLibrary(game, button);
     };
-    const favorite = node('button', `card-favorite ${readPreferences('favorites').includes(game.id) ? 'is-favorite' : ''}`);
+    const favorite = node('button', `card-favorite ${favorites.includes(game.id) ? 'is-favorite' : ''}`);
     favorite.type = 'button';
     favorite.append(icon('heart'));
     favorite.setAttribute('aria-label', `Favoritar ${displayTitle(game)}`);
-    favorite.setAttribute('aria-pressed', String(readPreferences('favorites').includes(game.id)));
+    favorite.setAttribute('aria-pressed', String(favorites.includes(game.id)));
     favorite.onclick = () => toggleFavorite(game.id);
     card.append(button, favorite);
     $('games-grid').append(card);
@@ -651,6 +741,8 @@ async function openHeroGame(game) {
 }
 $('detail-dialog').addEventListener('close', () => {
   if (!$('detail-dialog').open) {
+    clearTimeout(manualTimer);
+    reader?.cancelPreparation();
     editionRequest?.abort();
     detailPicker?.reset();
   }
@@ -851,20 +943,20 @@ function renderRecent() {
   if (!repository) return;
   const reading = readPreferences('reading');
   const dismissed = readPreferences('reading-dismissed');
-  const games = state.games
-    .filter((game) => reading[game.id] && !dismissed[game.id] && readableGame(game))
-    .sort((a, b) => reading[b.id].lastRead - reading[a.id].lastRead)
-    .slice(0, 6);
+  const games = state.games.filter(readableGame).flatMap(game => gameDocuments(game).map(doc => {
+    const key = doc.id === 'main' ? game.id : game.id + ':' + doc.id;
+    return {game, doc, key, progress: reading[key]};
+  })).filter(item => item.progress && !dismissed[item.key])
+    .sort((a,b) => b.progress.lastRead - a.progress.lastRead).slice(0, 6);
   $('recent-section').hidden = !games.length;
   $('recent-row').replaceChildren();
-  for (const game of games) {
-    const progress = reading[game.id],
-      entry = node('div', 'recent-entry'),
+  for (const {game, doc, key, progress} of games) {
+    const entry = node('div', 'recent-entry'),
       card = node('button', 'recent-card'),
       image = node('img');
     image.alt = '';
     const info = node('div');
-    info.append(node('strong', null, displayTitle(game)), node('span', null, `Página ${progress.page} de ${progress.total}`));
+    info.append(node('strong', null, doc.id === 'main' ? displayTitle(game) : documentName(doc)), node('span', null, `Página ${progress.page} de ${progress.total}`));
     const bar = node('progress');
     bar.max = progress.total;
     bar.value = progress.page;
@@ -873,14 +965,14 @@ function renderRecent() {
     card.append(image, info);
     card.onclick = () => {
       rememberGame(game);
-      return reader.open(game);
+      return reader.open(game, {documentId: doc.id});
     };
     const remove = node('button', 'recent-remove', '×');
     remove.type = 'button';
     remove.title = 'Remover de Continue de onde parou';
     remove.setAttribute('aria-label', `Remover ${displayTitle(game)} de Continue de onde parou`);
     remove.onclick = () => {
-      writePreferences('reading-dismissed', { ...readPreferences('reading-dismissed'), [game.id]: true });
+      writePreferences('reading-dismissed', { ...readPreferences('reading-dismissed'), [key]: true });
       entry.remove();
       $('recent-section').hidden = !$('recent-row').children.length;
     };
@@ -978,6 +1070,7 @@ async function showGame(game, { fromHero = false } = {}) {
   if (game.bgg?.id) $('detail-source').href = `https://boardgamegeek.com/boardgame/${Number(game.bgg.id)}`;
   renderFavorite();
   showDialog('detail-dialog');
+  scheduleManual();
   requestAnimationFrame(updateDescriptionToggle);
   return true;
 }
@@ -1018,7 +1111,20 @@ function renderEdition(game) {
     updateDescriptionToggle();
   }).catch(() => {});
 }
-$('detail-document').onchange = () => renderEdition(state.selected);
+let manualTimer;
+function scheduleManual() {
+  clearTimeout(manualTimer);
+  reader.cancelPreparation();
+  manualTimer = setTimeout(() => {
+    if ($('detail-dialog').open && !$('read-manual').disabled && !document.querySelector('dialog[open]:not(#detail-dialog)')) {
+      reader.prepare(state.selected, $('detail-document').value || undefined);
+    }
+  }, 500);
+}
+$('detail-document').onchange = () => {
+  renderEdition(state.selected);
+  scheduleManual();
+};
 
 function updateDescriptionToggle() {
   const description = $('detail-description');
@@ -1960,6 +2066,8 @@ function updateSession(session) {
   // O fechamento registra a última página ainda no escopo da conta anterior.
   if ((!session.canRead || previous.user?.uid !== session.user?.uid) && !$('reader').hidden) reader?.close().catch(() => {});
   state.session = session;
+  syncLibrary(session);
+  reader?.updateSession(session);
   $('drive-warning').hidden = !session.canRead || !session.driveIssue;
   $('drive-diagnostic').textContent = driveWarning(session.driveIssue, ['superadmin', 'subadmin'].includes(session.role));
   if (session.driveIssue) $('cover-warning').hidden = true;
@@ -2077,6 +2185,7 @@ async function start() {
     repository = localMode ? await (await import('./local-repository.js')).createLocalRepository() : await (await import('./firebase-repository.js')).createFirebaseRepository(APP_CONFIG);
     adminPanel = createAdminPanel({ repository, config: APP_CONFIG, onNotice: showNotice, onError: errorMessage });
     reader = createReader({
+      onAsk: (game, ref) => guidePanel.open(game, ref.documentId, ref).catch(error => showNotice(error.message)),
       repository,
       getProgress,
       saveProgress,
@@ -2136,6 +2245,7 @@ async function start() {
       (games, metadata = {}) => {
         state.games = games;
         reader?.revokeMissing(games);
+        guidePanel?.reconcile(games);
         void preparationQueue
           .update(
             games.filter((game) => game.id !== registrationSavingId),
@@ -2152,7 +2262,6 @@ async function start() {
           const latest = games.find((game) => game.id === state.selected.id);
           if (latest) {
             state.selected = latest;
-            guidePanel?.invalidate(latest);
             $('read-manual').disabled = !readableGame(latest);
             updateManualStatus(latest);
             if ($('detail-dialog').open || $('game-management-dialog').open) documentPanel?.open(latest);

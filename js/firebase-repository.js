@@ -131,6 +131,20 @@ export async function createFirebaseRepository(config) {
       callback(this.session);
       return () => sessionListeners.delete(callback);
     },
+    watchLibraryState(uid, receive, failed) {
+      requireRead();
+      if (auth.currentUser.uid !== uid) throw new Error('Sessão alterada.');
+      const collection = dbSDK.collection(db, 'users', uid, 'libraryState');
+      return dbSDK.onSnapshot(collection, { includeMetadataChanges: true }, snapshot => {
+        if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites || auth.currentUser?.uid !== uid || !repository.session.canRead) return;
+        receive(new Map(snapshot.docs.map(item => [item.id, item.data()])));
+      }, failed);
+    },
+    async saveLibraryState(uid, id, patch) {
+      requireRead();
+      if (auth.currentUser.uid !== uid) throw new Error('Sessão alterada.');
+      await dbSDK.setDoc(dbSDK.doc(db, 'users', uid, 'libraryState', id), patch, {merge:true});
+    },
     subscribeGames(callback, onError) {
       gameListeners.add(callback);
       if (onError) errorListeners.add(onError);

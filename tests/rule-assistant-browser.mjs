@@ -84,6 +84,7 @@ try {
         },
       };
       window.reader = createReader({
+        onAsk: (g, ref) => panel.open(g, ref.documentId, ref),
         repository: repo,
         getProgress: () => null,
         saveProgress() {},
@@ -177,6 +178,22 @@ try {
   await page.waitForFunction(() => document.querySelector('#reader-status').hidden && !document.querySelector('#page-number').disabled);
   assert.equal(Number(await page.locator('#page-number').inputValue()), await page.evaluate(() => reference.page));
   assert.equal(await page.evaluate(() => reference.sourceHash), index.sourceHash);
+  await page.locator('#zoom-in').click();
+  await page.waitForFunction(() => document.querySelector('.reader-page-shell[data-page-number="' + reference.page + '"] [data-rendered] .textLayer span'));
+  const before = await page.evaluate(() => {
+    const shell = document.querySelector('.reader-page-shell[data-page-number="' + reference.page + '"]');
+    const span = [...shell.querySelectorAll('.textLayer span')].find((el) => el.textContent.trim().length > 2);
+    getSelection().selectAllChildren(span);
+    return { zoom: document.querySelector('#zoom-fit').textContent, text: getSelection().toString().trim(), requests: calls.length };
+  });
+  await page.locator('#reader-ask').click();
+  assert.equal(await page.locator('.rule-assistant blockquote').textContent(), before.text);
+  assert.equal(await page.evaluate(() => calls.length), before.requests);
+  await page.locator('#guide-back').click();
+  assert.equal(await page.locator('#zoom-fit').textContent(), before.zoom);
+  assert.equal(Number(await page.locator('#page-number').inputValue()), await page.evaluate(() => reference.page));
+  await page.evaluate((text) => reader.open(game, { ...reference, quote: text }), before.text);
+  await page.waitForFunction(() => CSS.highlights.get('pdf-search-current')?.size);
   await page.locator('#reader-close').click();
   await page.evaluate(() => panel.open(game));
   await page.locator('#guide-search').fill('Componentes');

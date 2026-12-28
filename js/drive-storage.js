@@ -1,3 +1,4 @@
+import { RULE_ASSISTANT_PROTOCOL } from './rule-assistant-contract.js';
 import { MAX_PDF_BYTES } from './pdf-limits.js';
 import { centralDriveFailure, DRIVE_MESSAGES } from './drive-diagnostics.js';
 // Somente o JWT Firebase vai à API. Credenciais OAuth do Drive ficam no Worker.
@@ -146,13 +147,21 @@ export function createDriveStorage(config, getToken, getUid, onDriveStatus = () 
     capabilities,
     validatePdfUpload,
     async askRules(game, input, { signal } = {}) {
+      const required = input.context?.expansionIds?.length || input.context?.selection ? RULE_ASSISTANT_PROTOCOL : 1;
       let info = await capabilities();
-      if (!(info.ruleAssistantProtocol >= 1)) info = await capabilities(true);
-      if (!(info.ruleAssistantProtocol >= 1))
-        throw Object.assign(new Error('O assistente de regras ainda não foi publicado nesta API. O administrador precisa atualizar a API para habilitar as perguntas ao Gemini. A pesquisa nos PDFs continua disponível.'), {
-          code: 'assistant/server-update',
-          status: 426,
-        });
+      if (!(info.ruleAssistantProtocol >= required)) info = await capabilities(true);
+      if (!(info.ruleAssistantProtocol >= required))
+        throw Object.assign(
+          new Error(
+            required > 1
+              ? 'Esta versão do assistente ainda não aceita trechos selecionados ou expansões combinadas. Atualize a API para usar esses recursos.'
+              : 'O assistente de regras ainda não foi publicado nesta API. O administrador precisa atualizar a API para habilitar as perguntas ao Gemini. A pesquisa nos PDFs continua disponível.',
+          ),
+          {
+            code: 'assistant/server-update',
+            status: 426,
+          },
+        );
       return (await call(`/v1/games/${encodeURIComponent(game.id)}/rule-question`, { method: 'POST', json: input, signal })).json();
     },
     async draftKnowledge(input, { signal } = {}) {
@@ -287,6 +296,9 @@ export function createDriveStorage(config, getToken, getUid, onDriveStatus = () 
           if (current === controller && !current.signal.aborted) reportSuccess();
         },
         signal: current.signal,
+        size: modern ? game.manual?.size : undefined,
+        pages: game.manual?.pages,
+        refreshToken: getToken,
         url: `${api()}/v1/games/${encodeURIComponent(game.id)}/${modern ? `documents/${encodeURIComponent(game.documentId)}/pdf` : 'manual'}`,
         headers: { Authorization: `Bearer ${token}`, ...(modern && game.manual?.sha256 ? { 'X-Document-Hash': game.manual.sha256 } : {}) },
       };

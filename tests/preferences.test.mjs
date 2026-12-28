@@ -10,6 +10,8 @@ test('somente preferências identificadas por conta sobrevivem à limpeza', () =
   assert.deepEqual(JSON.parse(data.get(key)), { 'game:manual': { page: 3, total: 20, lastRead: 123 } });
 });
 test('favoritos e dispensas retêm somente IDs e valores permitidos', () => {
+  assert.equal(preferenceType('acervo:firebase:project:user-a:favorite-pending'), 'favorite-pending');
+  assert.deepEqual(cleanPreferences('favorite-pending', { a: true, b: false, 'game:doc': true, text: 'privado', extra: { page: 1 } }), { a: true, b: false });
   assert.deepEqual(cleanPreferences('favorites', ['game-a', 'game-a', { text: 'PDF' }, 'https://private.test/file', 'game:manual']), ['game-a']);
   assert.deepEqual(cleanPreferences('reading-dismissed', { a: true, b: 'texto privado', c: false }), { a: true });
   assert.deepEqual(cleanPreferences('reading', { a: { page: 10, total: 2, lastRead: 0 } }), {});

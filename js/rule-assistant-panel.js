@@ -30,7 +30,7 @@ const externalMessage = (status) =>
   })[status] || '';
 
 // Conversa privada em memória da tela; o servidor controla o cache e a autorização.
-export function createRuleAssistantPanel({ repository, container, getGame, pageButton, getQuestion = () => '', onOpen = () => {}, onClose = () => {} }) {
+export function createRuleAssistantPanel({ repository, container, getGame, getExpansionIds = () => [], pageButton, getQuestion = () => '', onOpen = () => {}, onClose = () => {} }) {
   const panel = el('section', '', 'rule-assistant');
   panel.hidden = true;
   panel.setAttribute('aria-label', 'Assistente contextual de regras');
@@ -112,6 +112,8 @@ export function createRuleAssistantPanel({ repository, container, getGame, pageB
     past.hidden = true;
     input.value = '';
     selected = null;
+    contextLabel.replaceChildren();
+    heading.textContent = '';
     onClose();
     origin?.focus({ preventScroll: true });
   }
@@ -169,7 +171,7 @@ export function createRuleAssistantPanel({ repository, container, getGame, pageB
           if (ref.quoteKind === 'search-summary') details.append(el('small', 'Resumo da pesquisa vinculado à fonte pelo Google; não é transcrição literal da página.'));
           details.append(el(ref.quoteKind === 'search-summary' ? 'p' : 'blockquote', ref.quote));
           if (ref.source === 'manual') {
-            const link = pageButton(ref.page, ref.sourceHash, ref.documentId);
+            const link = pageButton(ref.page, ref.sourceHash, ref.documentId, ref.quote);
             if (link) details.append(link);
           } else if (/^https:\/\//.test(ref.url || '')) {
             const link = el('a', ref.source === 'web' ? 'Consultar fonte na internet ↗' : 'Consultar fonte oficial ↗');
@@ -276,6 +278,16 @@ export function createRuleAssistantPanel({ repository, container, getGame, pageB
       if (general) heading.textContent = 'Pergunta sobre a expansão';
       contextLabel.textContent = 'Expansão · ' + documentName(doc) + (general ? '' : ' · página ' + result.page);
     }
+    const ids = getExpansionIds();
+    if (ids.length) {
+      selected.expansionIds = ids;
+      heading.textContent = 'Jogo base e expansões';
+      contextLabel.textContent = [game.title, ...ids.map((id) => documentName(findDocument(game, id)))].join(' + ');
+    } else if (result.selection !== undefined) contextLabel.textContent = documentName(doc) + ' · página ' + result.page;
+    if (result.selection) {
+      selected.selection = result.selection;
+      contextLabel.append(el('blockquote', result.selection));
+    }
     panel.hidden = false;
     reset(false);
     input.value = question;
@@ -285,6 +297,11 @@ export function createRuleAssistantPanel({ repository, container, getGame, pageB
     return true;
   }
   return {
+    compose(result, draft) {
+      if (!open(result, draft)) return false;
+      input.focus({ preventScroll: true });
+      return true;
+    },
     hide() {
       stop(controller ? 'Pergunta cancelada ao voltar para os PDFs.' : '');
       panel.hidden = true;
