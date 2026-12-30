@@ -65,6 +65,7 @@ try {
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   assert.match(await page.locator('#detail-stats').textContent(), /60–120 min/);
   assert.equal(await page.locator('#quick-rules').isVisible(), true, 'Consultar regras permanece disponível na ficha');
   await page.locator('[data-close=detail-dialog]').click();
@@ -93,6 +94,7 @@ try {
   await page.locator('#sort').selectOption('duration');
   assert.deepEqual((await page.locator('.card-title').allTextContents()).slice(0, 3), ['Rápido', 'Legado', 'Exploradores da Ilha']);
   await page.locator('.card-main').filter({ hasText: 'Legado' }).click();
+  await page.locator('#hero-details').click();
   await openGameManagement(page, 'manage-information');
   await page.locator('#edit-game').click();
   assert.equal(await page.locator('[name=minDurationMinutes]').inputValue(), '30');

@@ -284,6 +284,7 @@ try {
   const legacyBefore = await inspect(`gameGuides/${id}`),
     draftBefore = await inspect(`guideDrafts/${id}`);
   await owner.locator('.card-main').click();
+  await owner.locator('#hero-details').click();
   assert.equal(await owner.locator('#detail-documents .document-reading-row').count(), 3, 'a ficha exibe os três PDFs do cadastro inicial');
   assert.equal(await owner.locator('#learn-game, #edit-guide, [data-game-management=manage-guide]').count(), 0);
   await owner.getByRole('button', { name: 'Consultar regras', exact: true }).click();
@@ -313,6 +314,7 @@ try {
   await owner.waitForFunction(() => document.querySelector('#reader-status').hidden && document.querySelector('#page-number').value === '3');
   await owner.locator('#reader-close').click();
   await owner.locator('.card-main').click();
+  await owner.locator('#hero-details').click();
   await openGameManagement(owner, 'manage-information');
   assert.deepEqual(await owner.locator('.management-tabs button').allInnerTexts(), ['PDFs', 'Informações', 'Regras']);
   assert.equal(await owner.getByRole('button', { name: 'Analisar PDFs com IA', exact: true }).isVisible(), false);
@@ -339,6 +341,7 @@ try {
   assert(updated.data.knowledge.sections.some((section) => section.text.includes('Correção manual preservada')));
   await owner.reload();
   await owner.locator('.card-main').click();
+  await owner.locator('#hero-details').click();
   for (const [name, width, height] of [
     ['desktop', 1440, 1000],
     ['tablet', 768, 1024],
@@ -360,6 +363,7 @@ try {
   await owner.context().route(`**/v1/games/${id}/knowledge`, (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 503, json: { error: 'Explicações indisponíveis no teste' } }) : route.continue()));
   await owner.locator('#guide-close').click();
   await owner.locator('.card-main').click();
+  await owner.locator('#hero-details').click();
   await owner.locator('#quick-rules').click();
   await owner.locator('#guide-search').fill('movimento');
   await owner.waitForFunction(() => document.querySelector('#guide-content').dataset.query === 'movimento' && document.querySelectorAll('.rule-result').length > 0);
@@ -369,7 +373,11 @@ try {
   await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'games', id), { recommendedAge: null, 'sources.recommendedAge': null }));
   await owner.reload();
   await owner.locator('.card-main').click();
-  if (!(await owner.locator('#detail-dialog').evaluate((d) => d.open))) await owner.locator('.card-main').click();
+  await owner.locator('#hero-details').click();
+  if (!(await owner.locator('#detail-dialog').evaluate((d) => d.open))) {
+    await owner.locator('.card-main').click();
+    await owner.locator('#hero-details').click();
+  }
   await openGameManagement(owner, 'manage-information');
   assert.match(await owner.locator('#saved-game-information').textContent(), /Não informado/);
   assert.equal(await owner.locator('#game-knowledge-admin').isVisible(), false);
@@ -412,6 +420,7 @@ try {
   for (const scenario of ['quota', 'legacy', 'empty']) {
     await owner.reload();
     await owner.locator('.card-main').click();
+    await owner.locator('#hero-details').click();
     await openGameManagement(owner, 'manage-information');
     let generated = 0;
     await owner.context().route(`**/v1/games/${id}/knowledge`, async (route) => {
@@ -449,6 +458,7 @@ try {
   console.log('Ficha: abertura direta, resultado tardio, cache, cota, legado, edição manual e gravação apenas ao salvar verificados.');
   const reader = await pageFor('unified-reader@example.test');
   await reader.locator('.card-main').click();
+  await reader.locator('#hero-details').click();
   assert.equal(await reader.locator('#detail-admin').isVisible(), false);
   await reader.locator('#quick-rules').click();
   await reader.locator('#guide-search').fill('atacar');
@@ -456,6 +466,7 @@ try {
   assert.equal((await api(reader, path, { force: true, requestId: crypto.randomUUID() })).status, 403);
   await reader.locator('#guide-close').click();
   await reader.locator('.card-main').click();
+  await reader.locator('#hero-details').click();
   await reader.locator('#read-manual').click();
   await reader.waitForFunction(() => !document.querySelector('#reader').hidden && document.querySelector('#reader-status').hidden);
   await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'users', 'unified-reader'), { status: 'blocked', updatedAt: Timestamp.now() }));
@@ -464,6 +475,7 @@ try {
   assert.equal((await api(reader, path)).status, 403, 'token anterior não mantém autorização após bloqueio');
   const admin = await pageFor('unified-admin@example.test');
   await admin.locator('.card-main').click();
+  await admin.locator('#hero-details').click();
   await openGameManagement(admin, 'manage-information');
   assert.equal(await admin.locator('#delete-game').isVisible(), false);
   assert.deepEqual(await admin.locator('.management-tabs button').allInnerTexts(), ['PDFs', 'Informações', 'Regras']);

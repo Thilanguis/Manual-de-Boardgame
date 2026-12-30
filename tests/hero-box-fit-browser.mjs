@@ -39,6 +39,7 @@ try {
   }, bytes);
   await page.waitForFunction(() => document.querySelectorAll('.game-card').length === 4);
   await page.locator('.card-main').first().click();
+  await page.click('#hero-details');
   await page.waitForFunction(() => document.querySelector('#detail-dialog').open);
   await page.locator('[data-close=detail-dialog]').click();
   await page.waitForFunction(() => ![...document.querySelectorAll('.card-main')].some((el) => el.getAttribute('aria-busy') === 'true'));

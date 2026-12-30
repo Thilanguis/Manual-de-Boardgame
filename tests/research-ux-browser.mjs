@@ -136,6 +136,7 @@ try {
     await page.locator('.game-card').waitFor();
     assert.equal(await page.locator('.hero').isVisible(), false, 'Salvar não escolhe um destaque automaticamente');
     await page.locator('.card-main').click();
+    await page.locator('#hero-details').click();
     await page.locator('[data-close=detail-dialog]').click();
     assert.match(await page.locator('#hero-description').textContent(), /Sociedade/);
     assert(!(await page.locator('main').innerText()).match(/Firebase|Cloudflare|Spark|Drive central/));

@@ -43,6 +43,7 @@ try {
     await page.locator('#save-game').click();
     await page.locator('#upload-dialog').waitFor({ state: 'hidden' });
     await page.locator('.card-main').click();
+    await page.locator('#hero-details').click();
     await openGameManagement(page, 'manage-guide');
     await page.locator('#edit-guide').click();
     await page.locator('#guide-analyze').click();
@@ -75,6 +76,7 @@ try {
         await page.locator('#guide-close').click();
         await page.reload();
         await page.locator('.card-main').click();
+        await page.locator('#hero-details').click();
         await openGameManagement(page, 'manage-guide');
         await page.locator('#edit-guide').click();
         await page.getByRole('button', { name: 'Nova seção', exact: true }).waitFor();
@@ -100,6 +102,7 @@ try {
       await page.waitForFunction(() => document.getElementById('guide-status').textContent.startsWith('Guia publicado'), { timeout: 30000 });
       await page.locator('#guide-close').click();
       await page.locator('.card-main').click();
+      await page.locator('#hero-details').click();
       await page.locator('#quick-rules').click();
       await page.locator('#guide-search').fill(item.query);
       await page
@@ -121,6 +124,7 @@ try {
     } else {
       await page.locator('#guide-close').click();
       await page.locator('.card-main').click();
+      await page.locator('#hero-details').click();
       await page.locator('#quick-rules').click();
       await page.locator('#guide-search').fill(item.query);
       await page.locator('.rule-result').first().waitFor();
@@ -129,6 +133,7 @@ try {
     }
     await page.reload();
     await page.locator('.card-main').click();
+    await page.locator('#hero-details').click();
     await openGameManagement(page, 'manage-guide');
     await page.locator('#edit-guide').click();
     await page.getByRole('button', { name: 'Nova seção', exact: true }).waitFor();

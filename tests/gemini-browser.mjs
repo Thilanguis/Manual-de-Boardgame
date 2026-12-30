@@ -141,6 +141,7 @@ try {
   assert(!JSON.stringify(backend.knowledge.calls).includes('PRIVATE_PDF_CANARY'));
   console.log('QA IA: ficha, resumo e documentos');
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   assert.equal(await page.locator('[data-preparation-game]').count(), 0);
   assert.equal(await page.locator('#detail-admin > details').count(), 3);
   assert.equal(await page.locator('#guide-edit').count(), 0);
@@ -171,6 +172,7 @@ try {
   assert.equal(await page.locator('#guide-dialog [data-mutate]:visible').count(), 0);
   await page.locator('#guide-close').click();
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await page.locator('#quick-rules').click();
   for (const term of ['decisões', 'participantes', 'desenvolvimento']) {
     await page.locator('#guide-search').fill(term);
@@ -181,6 +183,7 @@ try {
   assert.equal(backend.knowledge.calls.length, 1);
   await page.reload();
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await page.locator('#quick-rules').click();
   await page.locator('#guide-search').fill('decisões');
   await page.locator('.rule-result').first().waitFor();
@@ -188,6 +191,7 @@ try {
   await page.locator('#guide-close').click();
   console.log('QA IA: revisão, guia e atualização');
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await openGameManagement(page, 'manage-information');
   await page.locator('#game-knowledge-admin').getByText('Sugestões para o cadastro', { exact: true }).click();
   await page.locator('[data-knowledge-field]').first().waitFor();
@@ -206,6 +210,7 @@ try {
   assert.match(updated.description, /decisões/);
   assert.equal(backend.knowledge.calls.length, 1, 'Editar dados não gera IA de novo.');
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await openGameManagement(page, 'manage-information');
   await page.locator('[data-knowledge-section]').first().locator('summary').click();
   await page.locator('[data-knowledge-section] textarea').first().fill('Texto corrigido pelo administrador: decisões compartilhadas.');
@@ -245,6 +250,7 @@ try {
   await page.waitForFunction(() => document.querySelector('#guide-status').textContent.includes('Guia publicado'));
   await page.locator('#guide-close').click();
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await page.locator('#learn-game').click();
   await page.locator('.guide-section').first().waitFor();
   assert.match(await page.locator('#guide-content').textContent(), /Texto corrigido/);
@@ -260,6 +266,7 @@ try {
   assert.equal(backend.knowledge.calls.length, 2);
   await page.reload();
   await page.locator('.card-main').filter({ hasText: 'Azul' }).click();
+  await page.locator('#hero-details').click();
   assert.equal(await page.locator('#detail-description-toggle').isVisible(), false);
   await page.keyboard.press('Escape');
   assert.equal(backend.knowledge.calls.length, 2);

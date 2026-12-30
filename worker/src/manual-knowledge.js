@@ -117,7 +117,7 @@ export function synthesisSources(sources) {
   // IDs internos e hashes ficam no Acervo; o provedor recebe só evidência e páginas.
   return sources.map((source) =>
     source.pages
-      ? { id: source.id, name: source.name, language: source.language, scope: source.scope, pages: source.pages.map((page) => ({ page: page.page, passages: manualPassages(page, source.id) })) }
+      ? { id: source.id, name: source.name, documentType: source.documentType, language: source.language, scope: source.scope, pages: source.pages.map((page) => ({ page: page.page, passages: manualPassages(page, source.id) })) }
       : Object.fromEntries(Object.entries(source).filter(([key]) => !['contextManualHashes', 'documentId', 'sourceHash'].includes(key))),
   );
 }

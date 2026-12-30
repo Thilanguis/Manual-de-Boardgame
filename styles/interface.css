@@ -2718,3 +2718,32 @@ dialog input[type='checkbox'] {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+
+#update-badge {
+  position: fixed;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 40;
+  background: var(--surface2);
+  color: var(--text);
+  border: 1px solid #ffffff30;
+  border-radius: 24px;
+  padding: 12px 18px;
+  box-shadow: 0 5px 22px #0006;
+  font-weight: 700;
+}
+#update-badge::before, #update-dialog .eyebrow::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 10px;
+  background: #ff4969;
+  box-shadow: 0 0 0 4px #ff496924;
+  border-radius: 50%;
+}
+#update-dialog { max-width: 410px; padding: 26px; }
+#update-dialog h2 { margin: 14px 0 8px; }
+#update-message { line-height: 1.5; margin: 0 0 22px; }
+.update-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.update-actions button { flex: 1 0 auto; }

@@ -118,6 +118,7 @@ try {
   await page.locator('#login-form [name=password]').fill('Fixture-password-123');
   await page.locator('#login-submit').click();
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await openGameManagement(page, 'manage-information');
   await page.locator('#edit-game').click();
   await page.locator('[data-research-search]').click();
@@ -159,6 +160,7 @@ try {
   assert.equal(clean.createdBy, saved.createdBy);
   await page.reload();
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await openGameManagement(page, 'manage-information');
   await page.locator('#edit-game').click();
   await page.locator('[data-step-target="2"]').click();

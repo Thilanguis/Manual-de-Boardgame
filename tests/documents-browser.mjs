@@ -128,6 +128,7 @@ try {
   const guides = await readStore('drafts', 'acervo-guides-local-v1');
   assert.equal(guides.length, 0, 'O índice automático não cria rascunho didático.');
   await page.locator('.card-main').click();
+  await page.click('#hero-details');
   assert.equal(await page.locator('.document-row').count(), 3);
   const files = [
     { id: 'main', name: 'Ilha dos Documentos', term: 'Exploracao', pages: 13 },
@@ -213,10 +214,11 @@ try {
   await page.locator('[data-close=detail-dialog]').click();
   await detail.waitFor({ state: 'hidden' });
   await page.locator('.recent-card').first().click();
-  await page.getByRole('button', { name: 'Voltar à biblioteca', exact: true }).click();
-  assert.equal(await detail.isVisible(), false);
+  await page.getByRole('button', { name: 'Voltar ao jogo', exact: true }).click();
+  assert.equal(await detail.isVisible(), true);
   await page.reload();
   await page.locator('.card-main').click();
+  await page.click('#hero-details');
   await page.waitForSelector('#detail-documents .document-reading-row');
   assert.equal(await page.locator('#detail-documents .document-reading-row').count(), 3, 'cada PDF continua separado após recarregar');
   await page.locator('#detail-documents').screenshot({ path: 'test-output/documents-list-mobile.png' });
@@ -228,8 +230,10 @@ try {
   await page.waitForFunction(() => document.getElementById('reader-subtitle').textContent.includes('Referencia da Ilha'));
   assert.equal(await page.locator('#page-number').inputValue(), '1');
   await page.locator('#reader-close').click();
+  assert.equal(await detail.isVisible(), true);
   await page.reload();
   await page.locator('.card-main').click();
+  await page.click('#hero-details');
   await page.evaluate(async () => {
     const { createLocalRepository } = await import('/js/local-repository.js');
     const repository = await createLocalRepository();
@@ -340,9 +344,28 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.cover-options:popover-open img').length === 3 && Array.from(document.querySelectorAll('.cover-options:popover-open img')).every(img => img.naturalWidth > 0));
   await menu.getByRole('button', { name: /Ilha do Norte/ }).click();
   assert.equal(await page.locator('#detail-title').textContent(), 'Ilha do Norte');
+  assert.doesNotMatch(await page.locator('#detail-stats strong').first().textContent(), /Português/);
   assert.match(await page.locator('#detail-description').textContent(), /expansão/);
   const northCover = await page.locator('#detail-cover').getAttribute('src');
   const chosen = await picker.inputValue();
+  await page.locator('#how-play').click();
+  assert.equal(await page.locator('#lesson-title').textContent(), 'Ilha do Norte');
+  assert.match(await page.locator('#lesson-kind').textContent(), /EXPANSÃO/);
+  assert.equal(await page.locator('#lesson-expansions [aria-pressed=true]').textContent(), 'Ilha do Norte');
+  const selectLesson = async name => {
+    const button = page.locator('#lesson-expansions button').filter({ hasText: name });
+    const id = await button.getAttribute('value');
+    await button.click();
+    await page.locator('[data-close=lesson]').click();
+    assert.equal(await picker.inputValue(), name === 'Jogo base' ? '' : id);
+    assert.equal(await page.locator('#detail-title').textContent(), name === 'Jogo base' ? saved.title : name);
+    await page.locator('#how-play').click();
+    assert.equal(await page.locator('#lesson-expansions [aria-pressed=true]').textContent(), name);
+  };
+  await selectLesson('Ilha do Sul');
+  await selectLesson('Jogo base');
+  await selectLesson('Ilha do Norte');
+  await page.locator('[data-close=lesson]').click();
   await page.locator('#read-manual').click();
   await page.waitForFunction((id) => document.querySelector('#reader-document').value === id && document.querySelector('#reader-status').hidden, chosen);
   await page.locator('#reader-close').click();

@@ -53,6 +53,7 @@ try {
   for (let i = 0; i < 2; i++) {
     if (i) await page.reload();
     await page.locator('.card-main').click();
+    await page.locator('#hero-details').click();
     assert.equal(await page.locator('#detail-documents .document-reading-row').count(), 3, 'ficha exibe os três PDFs antes e depois do reload');
     await page.locator('#read-manual').click();
     await page.waitForFunction(() => document.querySelector('#reader-status').hidden);

@@ -1,4 +1,4 @@
-export function setupPwa({ onNotice, isBusy = () => false, onInstallReady }) {
+export function setupPwa({ onNotice, onUpdate = onNotice, isBusy = () => false, onInstallReady }) {
   // No computador de desenvolvimento, os arquivos devem vir do servidor atual.
   // Atualiza um worker antigo para que ele se retire, sem tocar nos dados da conta.
   if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
@@ -24,16 +24,27 @@ export function setupPwa({ onNotice, isBusy = () => false, onInstallReady }) {
     const register = async () => {
       try {
         const registration = await navigator.serviceWorker.register('./service-worker.js', { updateViaCache: 'none' });
-        const offerUpdate = (worker, blocked = false) =>
-          onNotice(
-            blocked ? 'Salve ou cancele a edição em andamento antes de atualizar. Seus dados preenchidos foram preservados.' : 'Uma nova versão do Acervo está pronta.',
+        const offerUpdate = (worker, blocked = false, retry = false) =>
+          onUpdate(
+            retry ? 'A atualização demorou mais que o esperado. Tente novamente.' : blocked ? 'Salve ou cancele a edição em andamento antes de atualizar. Seus dados preenchidos foram preservados.' : 'O Acervo vai recarregar para aplicar as melhorias. Se preferir, você pode atualizar mais tarde.',
             async () => {
               if (isBusy()) {
                 offerUpdate(worker, true);
                 return;
               }
               requested = true;
-              worker.postMessage('skipWaiting');
+              if (worker.state === 'activated') return location.reload();
+              const failed = () => {
+                if (reloading) return;
+                requested = false;
+                offerUpdate(registration.waiting || worker, false, true);
+              };
+              try {
+                worker.postMessage('skipWaiting');
+                setTimeout(failed, 15000);
+              } catch {
+                failed();
+              }
             },
             'Atualizar',
           );

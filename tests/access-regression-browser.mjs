@@ -236,6 +236,7 @@ try {
   const fresh = await page();
   await login(fresh, 'reader@example.test');
   await fresh.locator('.card-main').click();
+  await fresh.locator('#hero-details').click();
   await fresh.locator('#quick-rules').click();
   await fresh.locator('#guide-search').fill('Navegacao');
   await fresh.locator('.rule-result').first().waitFor();
@@ -243,6 +244,7 @@ try {
   await fresh.waitForFunction(() => document.getElementById('page-number').value === '3');
   await fresh.locator('#reader-close').click();
   await fresh.locator('.card-main').click();
+  await fresh.locator('#hero-details').click();
   await fresh.waitForFunction(() => document.querySelector('#hero-backdrop').style.backgroundImage.includes('blob:'));
   assert.ok(
     await fresh.evaluate(async () => {
@@ -260,6 +262,7 @@ try {
   await fresh.waitForFunction(() => document.querySelector('#page-total').textContent.includes('4') && !document.querySelector('#reader-status').textContent);
   await fresh.locator('#reader-close').click();
   await fresh.locator('.card-main').click();
+  await fresh.locator('#hero-details').click();
   await fresh.locator('#learn-game').click();
   await fresh.waitForFunction(() => document.querySelector('#guide-content').textContent.includes('ainda não tem um guia publicado'));
   await fresh.locator('#guide-close').click();
@@ -280,6 +283,7 @@ try {
     }),
   );
   await fresh.locator('.card-main').click();
+  await fresh.locator('#hero-details').click();
   await fresh.locator('#learn-game').click();
   await fresh.waitForFunction(() => document.querySelector('#guide-content').textContent.includes('Preparação revisada'));
   await fresh.locator('#guide-close').click();
@@ -321,6 +325,7 @@ try {
   await fresh.context().setOffline(false);
   await fresh.locator('.card-main').waitFor();
   await fresh.locator('.card-main').click();
+  await fresh.locator('#hero-details').click();
   await fresh.locator('#read-manual').click();
   await fresh.waitForFunction(() => document.getElementById('page-total').textContent.includes('3'));
   await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'users', readerUid), { status: 'blocked', updatedAt: Timestamp.now() }));
@@ -379,6 +384,7 @@ try {
   assert.ok(backend.files.has('manual-private'));
 
   await owner.locator('.card-main').click();
+  await owner.locator('#hero-details').click();
   await openGameManagement(owner, 'manage-documents-section');
   await owner.getByRole('button', { name: 'Concluir remoções', exact: true }).click();
   await owner.waitForFunction(() => !Array.from(document.querySelectorAll('#manage-documents button')).some((b) => b.textContent === 'Concluir remoções'));
@@ -394,6 +400,7 @@ try {
   await owner.reload();
   await owner.locator('.game-card').waitFor();
   await owner.locator('.card-main').click();
+  await owner.locator('#hero-details').click();
   await owner.waitForFunction(() => document.querySelector('#detail-cover').naturalWidth > 0 && !document.querySelector('#detail-cover').hidden);
   assert.equal(await owner.locator('#detail-documents').getByRole('button', { name: 'Ler documento' }).count(), 0, 'Um PDF não duplica o botão principal.');
   for (const [name, width, height] of [
@@ -412,6 +419,7 @@ try {
   assert.deepEqual(await owner.evaluate(() => window.authModals), []);
   await owner.waitForFunction(() => document.querySelector('.game-card img')?.naturalWidth > 0);
   await owner.locator('.card-main').click();
+  await owner.locator('#hero-details').click();
   await owner.locator('#read-manual').click();
   await owner.waitForFunction(() => document.querySelector('#page-total').textContent.includes('3') && !document.querySelector('#reader-status').textContent);
   assert.ok(backend.calls.some((c) => c.path === `/v1/games/${id}/manual` && c.status === 206 && !c.hashHeader));

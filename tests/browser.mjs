@@ -54,6 +54,7 @@ try {
   await page.locator('#save-game').click();
   await page.waitForFunction(() => document.querySelectorAll('.game-card').length === 1 && !document.getElementById('upload-dialog').open);
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await page.locator('#read-manual').click();
   await page.waitForFunction(() => document.getElementById('reader-status').hidden && document.getElementById('pdf-canvas').width > 0);
   assert.ok((await page.locator('#pdf-text span').count()) > 0);
@@ -76,6 +77,7 @@ try {
   assert.equal(await page.locator('.game-card').count(), 0);
   await page.locator('#clear-filters').click();
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await openGameManagement(page, 'manage-information');
   await page.locator('#edit-game').click();
   await page.locator('[name=title]').fill('Ilha revisada');
@@ -90,12 +92,13 @@ try {
   await page.locator('[name=confirmed]').check();
   await page.locator('#save-game').click();
   await page.waitForFunction(() => document.querySelector('.card-title')?.textContent === 'Ilha revisada' && !document.getElementById('upload-dialog').open);
-  await page.locator('.card-main').click();
+  await page.waitForSelector('#detail-dialog[open]');
   await page.locator('#read-manual').click();
   await page.waitForFunction(() => document.getElementById('reader-status').hidden && document.getElementById('pdf-text').textContent.includes('Manual substituído'));
   assert.ok((await page.locator('#reader-subtitle').textContent()).includes('de 1'));
   await page.locator('#reader-close').click();
-  await page.waitForFunction(() => document.activeElement.id === 'hero-main');
+  await page.click('[data-close=detail-dialog]');
+  await page.waitForSelector('#detail-dialog',{state:'hidden'});
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   await page.screenshot({ path: 'test-output/desktop-library.png', fullPage: true });
   for (const [name, width, height] of [
@@ -107,6 +110,7 @@ try {
     await page.screenshot({ path: `test-output/${name}-library.png`, fullPage: true });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${name}: sem overflow horizontal`);
     await page.locator('.card-main').click();
+    await page.locator('#hero-details').click();
     await page.screenshot({ path: `test-output/${name}-details.png`, fullPage: true });
     await page.locator('#read-manual').click();
     await page.waitForFunction(() => document.getElementById('reader-status').hidden && document.getElementById('pdf-canvas').width > 0);
@@ -114,6 +118,7 @@ try {
     await page.locator('#reader-close').click();
   }
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await openGameManagement(page, 'manage-information');
   await page.locator('#delete-game').click();
   await page.locator('#confirm-delete').click();

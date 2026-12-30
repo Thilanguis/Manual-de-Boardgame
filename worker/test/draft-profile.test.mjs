@@ -129,6 +129,7 @@ test('rascunho produz ficha e regras em uma chamada, sem criar jogo ou ler catá
     assert.equal(body.systemInstruction.parts.length, 2);
     assert(body.generationConfig.responseSchema.required.includes('metadata'));
     assert.match(body.systemInstruction.parts[0].text, /Prepare entre 10 e 24 seções/);
+    assert.match(body.systemInstruction.parts[0].text, /explique o primeiro turno/);
     assert.deepEqual(body.generationConfig.responseSchema.properties.sections.items.required, ['topic', 'title', 'text', 'sourceId', 'page', 'evidenceId']);
     assert.equal(record.lease, undefined);
     const cached = await (await run(env, { ...data, requestId: crypto.randomUUID() })).json();

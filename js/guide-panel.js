@@ -712,7 +712,6 @@ export function createGuidePanel({ repository, openManual, getPreparation = () =
       const token = ++sequence;
       $('guide-mode').textContent = 'CONSULTAR REGRAS';
       input.hidden = false;
-      document.querySelectorAll('dialog[open]').forEach((node) => node.close());
       document.body.classList.add('modal-open');
       dialog.showModal();
       overview();

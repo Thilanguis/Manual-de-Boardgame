@@ -168,8 +168,11 @@ export function refreshRules(previous, next) {
     if (!current) sources.push(old);
     else if (current.sourceHash !== old.sourceHash || current.documentId !== old.documentId) throw new ApiError(409, 'As fontes mudaram durante a atualização das regras.');
   }
-  const topics = new Set(next.sections.map((s) => s.topic));
-  const retained = previous.sections.filter((s) => s.review === 'unreviewed' && !topics.has(s.topic) && s.quote && next.sources.find((source) => source.id === s.sourceId)?.pages?.some((page) => page.page === s.page && page.text.includes(s.quote)));
+  const topicKey = (s) => JSON.stringify([s.sourceId, s.topic]);
+  const topics = new Set(next.sections.map(topicKey));
+  const retained = previous.sections.filter(
+    (s) => s.review === 'unreviewed' && !topics.has(topicKey(s)) && s.quote && next.sources.find((source) => source.id === s.sourceId)?.pages?.some((page) => page.page === s.page && page.text.includes(s.quote)),
+  );
   return { ...previous, sources, sections: [...next.sections, ...retained], rulesGuideVersion: next.rulesGuideVersion, analyzedAt: next.analyzedAt, unconfirmed: next.unconfirmed };
 }
 
@@ -534,6 +537,12 @@ export async function synthesizePublicKnowledge(game, sources, env, fetcher = fe
   if (fromManual)
     body.systemInstruction.parts[0].text +=
       ' No guia de regras, use títulos que ajudem durante a partida. Explique quem age, quando, custo, efeito e exceções conforme a passagem citada. Para componentes, detalhe quantidades e distribuição por jogador quando inequívocas e explique o uso com base na fonte. Separe assuntos em seções com evidências próprias quando necessário. Se uma tabela misturar colunas, indique a dúvida em unconfirmed, sem adivinhar os números. Evite sinopses e chamadas promocionais no lugar de regras. Separe gatilhos de fim, última rodada, cálculo dos pontos e critérios de desempate. Cubra também os documentos complementares com suas próprias referências quando trouxerem regras relevantes.';
+  if (fromManual)
+    body.systemInstruction.parts[0].text +=
+      ' As seções também serão narradas a pessoas sentadas à mesa pela primeira vez. Escreva em linguagem oral e direta, com frases completas e instruções concretas, sem saudações repetidas, Markdown ou dependência de outra seção. Organize a preparação na ordem de execução e explique o primeiro turno. Se o manual trouxer um exemplo de jogada, dedique a ele uma seção com título iniciado por “Exemplo” e evidência própria. Não revele soluções, surpresas ou desfechos de cenários. Em expansões, ensine as mudanças em relação à base apenas quando explícitas na evidência.';
+  if (sources.some((s) => s.documentType === 'expansao'))
+    body.systemInstruction.parts[0].text +=
+      ' Reserve seções em português para CADA expansão legível (documentType expansao), mesmo em inglês. Para cada uma, separe novidades de componentes, preparação, turno, ações e fim conforme existam. Explique se cada mudança substitui ou acrescenta uma regra. Cite exclusivamente a evidência da expansão correspondente. Mantenha as regras da base independentes. Não presuma compatibilidade entre expansões. Se faltar evidência, indique o nome da expansão em unconfirmed.';
   if (completeProfile)
     body.systemInstruction.parts.push({
       text: 'EXCEÇÃO SOMENTE PARA modelProfile: além da extração metadata com referências, complemente as lacunas da ficha usando seu próprio conhecimento do jogo identificado pelo título corrigido e edição informados. A proibição de usar conhecimento próprio continua integral para sections, identityHints e metadata com fontes; NÃO se aplica a modelProfile.fields. Copie o título e a edição solicitados em requestedTitle/requestedEdition. recognized=true somente se reconhecer esse jogo; se não reconhecer com segurança, recognized=false e campos null. Em fields, examine descrição/resumo em PT-BR, mínimo/máximo de jogadores, duração mínima/máxima em minutos, idade, categorias/temas, mecânicas resumidas e tipo de interação. Complete pelo seu conhecimento apenas o que as fontes fornecidas não informam. Uma duração fixa deve ser repetida no mínimo e máximo, ou indicada em durationMinutes. Não invente números para evitar null; use null quando não souber. Não forneça URLs, páginas, citações ou evidências para modelProfile: o Acervo identificará esses dados como conhecimento do modelo sem fonte externa verificada. Não misture Sushi Go com Sushi Go Party, jogo base com expansão ou outras edições. Não deduza idioma ou edição do PDF. O resumo da ficha pode usar esse complemento; as regras de Consultar regras permanecem sustentadas exclusivamente pelas fontes verificáveis.',
@@ -589,6 +598,9 @@ export async function synthesizePublicKnowledge(game, sources, env, fetcher = fe
   }
   const { raw, generation } = readKnowledgeResponse(payload);
   const clean = validateSynthesis(raw, sources, { allowEmpty: completeProfile });
+  for (const source of sources.filter((s) => s.documentType === 'expansao' && s.pages)) {
+    if (!clean.sections.some((s) => s.sourceId === source.id)) clean.unconfirmed.push('Expansão sem explicações verificadas: ' + source.name);
+  }
   for (const source of sources) if (source.incompletePages?.length) clean.unconfirmed.push(`Páginas com leitura insuficiente em ${source.name}: ${source.incompletePages.join(', ')}.`);
   const inspected = inspectProfile(raw.metadata, sources, manualPassages);
   if (inspected.fields.description && !usableProfileSummary(inspected.fields.description.value)) {

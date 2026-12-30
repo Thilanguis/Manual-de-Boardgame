@@ -207,6 +207,7 @@ try {
   assert.equal(await owner.locator('#unavailable-games').isVisible(), false);
   assert.equal(await owner.locator('.hero').isVisible(), false, 'Não há destaque antes de clicar em um jogo');
   await owner.locator('.card-main').click();
+  await owner.locator('#hero-details').click();
   await openGameManagement(owner, 'manage-information');
   await owner.locator('#edit-game').click();
   assert.equal(await owner.locator('#title-warning').isVisible(), true);
@@ -278,6 +279,7 @@ try {
   await secondDevice.locator('#login-form [name=password]').press('Enter');
   await secondDevice.locator('#manage-button').waitFor({ state: 'visible' });
   await secondDevice.locator('.card-main').click();
+  await secondDevice.locator('#hero-details').click();
   await openGameManagement(secondDevice, 'manage-information');
   await secondDevice.locator('#edit-game').click();
   await secondDevice.locator('[data-research-search]').click();
@@ -292,6 +294,7 @@ try {
   assert.equal(saved.sources.catalog.matches[0].id, 'Q137295527');
   assert.match(saved.sources.title.source, /ajustado por você/);
   await owner.locator('.card-main').click();
+  await owner.locator('#hero-details').click();
   await openGameManagement(owner, 'manage-guide');
   await owner.locator('#edit-guide').click();
   await owner.getByRole('button', { name: 'Nova seção', exact: true }).click();
@@ -301,6 +304,7 @@ try {
   await owner.getByRole('button', { name: 'Salvar rascunho' }).click();
   await owner.waitForFunction(() => document.getElementById('guide-status').textContent.startsWith('Rascunho salvo'));
   await guest.locator('.card-main').click();
+  await guest.locator('#hero-details').click();
   await guest.locator('#learn-game').click();
   await guest.waitForFunction(() => document.getElementById('guide-content').textContent.includes('ainda não tem um guia publicado'));
   assert.equal(await guest.locator('#guide-edit').isVisible(), false);
@@ -308,6 +312,7 @@ try {
   await owner.waitForFunction(() => document.getElementById('guide-status').textContent.startsWith('Guia publicado'));
   await guest.locator('#guide-close').click();
   await guest.locator('.card-main').click();
+  await guest.locator('#hero-details').click();
   await guest.locator('#learn-game').click();
   await guest.waitForFunction(() => document.getElementById('guide-content').textContent.includes('Explicação aprovada pelo administrador'));
   await guest.locator('#guide-close').click();

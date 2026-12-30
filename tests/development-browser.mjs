@@ -92,20 +92,30 @@ try {
   await owner.locator('[data-close=admin-dialog]').click();
   report.checks.push('cadastro pendente sem conteúdo; aprovação pelo proprietário; usuário comum somente leitura');
   await owner.locator('.card-main').filter({ hasText: 'Ilha dos Faroleiros' }).click();
+  await owner.locator('#hero-details').click();
   await owner.locator('#read-manual').click();
   await owner.waitForFunction(() => document.querySelector('#page-total').textContent.includes('1'));
   await owner.locator('#reader-close').click();
-  if (!(await owner.locator('#detail-dialog').evaluate((d) => d.open))) await owner.locator('.card-main').filter({ hasText: 'Ilha dos Faroleiros' }).click();
+  if (!(await owner.locator('#detail-dialog').evaluate((d) => d.open))) {
+    await owner.locator('.card-main').filter({ hasText: 'Ilha dos Faroleiros' }).click();
+    await owner.locator('#hero-details').click();
+  }
   await owner.locator('#quick-rules').click();
   await owner.locator('#guide-search').fill('farol');
   await owner.waitForFunction(() => document.querySelectorAll('.rule-result').length > 0);
   await owner.locator('#guide-close').click();
-  if (!(await owner.locator('#detail-dialog').evaluate((d) => d.open))) await owner.locator('.card-main').filter({ hasText: 'Ilha dos Faroleiros' }).click();
+  if (!(await owner.locator('#detail-dialog').evaluate((d) => d.open))) {
+    await owner.locator('.card-main').filter({ hasText: 'Ilha dos Faroleiros' }).click();
+    await owner.locator('#hero-details').click();
+  }
   await owner.locator('#quick-rules').click();
   await owner.locator('#guide-search').fill('preparação');
   await owner.waitForFunction(() => document.querySelector('#guide-content').textContent.includes('Distribua quatro'));
   await owner.locator('#guide-close').click();
-  if (!(await owner.locator('#detail-dialog').evaluate((d) => d.open))) await owner.locator('.card-main').filter({ hasText: 'Ilha dos Faroleiros' }).click();
+  if (!(await owner.locator('#detail-dialog').evaluate((d) => d.open))) {
+    await owner.locator('.card-main').filter({ hasText: 'Ilha dos Faroleiros' }).click();
+    await owner.locator('#hero-details').click();
+  }
   await openGameManagement(owner, 'manage-documents-section');
   assert.equal(await owner.getByRole('button', { name: 'Adicionar PDFs', exact: true }).isVisible(), true);
   assert.equal(await owner.locator('#delete-game').isVisible(), true);
@@ -174,6 +184,7 @@ try {
   if (await owner.locator('#person-dialog').evaluate((d) => d.open)) await owner.locator('[data-close=person-dialog]').click();
   if (await owner.locator('#admin-dialog').evaluate((d) => d.open)) await owner.locator('[data-close=admin-dialog]').click();
   await owner.locator('.card-main').filter({ hasText: 'Ilha de Teste' }).click();
+  await owner.locator('#hero-details').click();
   await openGameManagement(owner, 'manage-documents-section');
   await owner.locator('#delete-game').click();
   await owner.locator('#confirm-delete').click();

@@ -34,7 +34,7 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.game-card').length === 2);
   assert.equal(await page.locator('.hero').isVisible(), false, 'Adicionar jogos não escolhe o destaque');
   await page.locator('.card-main').filter({ hasText: 'Jogo anterior' }).click();
-  await page.locator('[data-close=detail-dialog]').click();
+  await page.waitForFunction(() => document.activeElement.id === 'hero-cover-button');
   assert.equal(await page.locator('#hero-title').textContent(), 'Jogo anterior');
   assert.equal(await page.locator('#refresh-library').count(), 0);
   assert.match(await page.locator('#hero-panel-preview').textContent(), /Jogo anterior/);
@@ -54,19 +54,20 @@ try {
   assert.equal(await page.locator('#hero-box').evaluate((el) => el.style.getPropertyValue('--box-y')), '');
   for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 1000 });
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
     const hero = await page.locator('.hero').boundingBox(),
       library = await page.locator('#biblioteca').boundingBox();
-    assert(hero.y + hero.height <= library.y + 1, `${width}: destaque fica acima da biblioteca`);
+    assert(hero.y + hero.height <= library.y + 1, `${width}: destaque fica acima da biblioteca ${JSON.stringify([hero,library])}`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
     await page.screenshot({ path: `test-output/last-viewed-${width}.png`, fullPage: true, animations: 'disabled' });
   }
   await page.reload();
   await page.waitForFunction(() => document.getElementById('hero-title').textContent === 'Jogo anterior');
   await page.locator('.card-main').filter({ hasText: 'Jogo mais novo' }).click();
-  await page.locator('[data-close=detail-dialog]').click();
+  await page.waitForFunction(() => document.activeElement.id === 'hero-cover-button');
   assert.equal(await page.locator('#hero-title').textContent(), 'Jogo mais novo');
   await page.locator('.card-main').filter({ hasText: 'Jogo anterior' }).click();
-  await page.locator('[data-close=detail-dialog]').click();
+  await page.waitForFunction(() => document.activeElement.id === 'hero-cover-button');
   await page.evaluate(async (bytes) => {
     const { createLocalRepository } = await import('./js/local-repository.js'),
       repo = await createLocalRepository();
@@ -86,7 +87,7 @@ try {
   await page.keyboard.press('ArrowRight');
   assert.equal(await page.locator('#hero-stage').evaluate((el) => getComputedStyle(el).animationName), 'none');
   await page.locator('.card-main').filter({ hasText: 'Jogo anterior' }).click();
-  await page.locator('[data-close=detail-dialog]').click();
+  await page.waitForFunction(() => document.activeElement.id === 'hero-cover-button');
   assert.equal(await page.locator('#hero-title').textContent(), 'Jogo anterior');
   await page.evaluate(async () => {
     const { createLocalRepository } = await import('./js/local-repository.js');

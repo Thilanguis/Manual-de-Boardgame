@@ -112,6 +112,16 @@
   font-size: 20px;
   margin-left: 7px;
 }
+@media (max-width: 520px) {
+  .cinematic-hero .hero-story .hero-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .cinematic-hero .hero-actions #hero-details {
+    grid-column: 1 / -1;
+  }
+}
 .hero-cover-scene {
   grid-area: cover;
   position: relative;

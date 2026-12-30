@@ -235,6 +235,7 @@ try {
   const index = await stored(`games/${game.id}/indexes/main`);
   assert.equal(index.sourceHash, game.manual.sha256);
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await page.getByRole('button', { name: 'Consultar regras', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#guide-content').textContent.includes('Escolha cartas'));
   for (const query of ['Como escolher cartas?', 'objetivo', 'cartas']) {
@@ -245,6 +246,7 @@ try {
   await page.reload();
   await page.locator('.card-main').waitFor();
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await page.getByRole('button', { name: 'Consultar regras', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#guide-content').textContent.includes('Escolha cartas'));
   assert.equal(backend.knowledge.calls.length, 1);

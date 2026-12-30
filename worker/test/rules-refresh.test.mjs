@@ -2,6 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { knowledgeKey, matchesManualSet, refreshRules, preserveKnowledgeCorrections } from '../src/game-knowledge.js';
 
+test('atualizar a preparação da base não apaga a preparação comprovada de uma expansão', () => {
+  const sources = ['base', 'extra'].map((id) => ({ id, documentId: id, sourceHash: id, pages: [{ page: 1, text: 'Distribua as cartas.' }] }));
+  const sections = sources.map(({ id }) => ({ sourceId: id, topic: 'preparacao', page: 1, quote: 'Distribua as cartas.', review: 'unreviewed' }));
+  const updated = { ...sections[0], text: 'Distribua as cartas.' };
+  assert.deepEqual(refreshRules({ sources, sections }, { sources, sections: [updated] }).sections, [updated, sections[1]]);
+});
+
 test('atualizar guia mantém perfil, fontes públicas, decisões e assuntos ainda comprovados', () => {
   const source = { id: 'manual-1', sourceHash: 'abc', documentId: 'main', pages: [{ page: 2, text: 'Em caso de empate, divida a vitória.' }] };
   const old = {

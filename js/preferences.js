@@ -7,6 +7,7 @@ export function preferenceType(key) {
 export function cleanPreferences(type, value) {
   if (type === 'favorites') return Array.isArray(value) ? [...new Set(value.filter((id) => reference(id) && !id.includes(':')))] : [];
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  if (type === 'last-viewed') return reference(value.gameId) && !value.gameId.includes(':') ? { gameId: value.gameId } : {};
   const entries = Object.entries(value).filter(([id]) => reference(id));
   if (type === 'favorite-pending') return Object.fromEntries(entries.filter(([id, selected]) => !id.includes(':') && typeof selected === 'boolean'));
   if (type === 'reading-dismissed') return Object.fromEntries(entries.filter(([, dismissed]) => dismissed === true));

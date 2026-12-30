@@ -22,6 +22,7 @@
     <a class="skip-link" href="#biblioteca">Ir para a biblioteca</a>
     <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+      <symbol id="i-listen" viewBox="0 0 24 24"><path d="M3 15v-3a9 9 0 0 1 18 0v3M3 14a2 2 0 0 1 2-2h2v9H5a2 2 0 0 1-2-2ZM21 14a2 2 0 0 0-2-2h-2v9h2a2 2 0 0 0 2-2Z"/></symbol>
       <symbol id="i-search" viewBox="0 0 24 24">
         <circle cx="10.5" cy="10.5" r="6.5" />
         <path d="m16 16 4 4" />
@@ -132,8 +133,12 @@
                 <svg><use href="#i-book" /></svg>
                 <span>Ler manual</span>
               </button>
+              <button type="button" class="button secondary" id="hero-lesson">
+                <svg aria-hidden="true"><use href="#i-listen" /></svg>
+                Como jogar
+              </button>
               <button type="button" class="button secondary" id="hero-details">
-                Conhecer o jogo
+                Ver detalhes
                 <span aria-hidden="true">↗</span>
               </button>
             </div>
@@ -585,6 +590,7 @@
               Ler manual
             </button>
             <button class="button secondary" id="quick-rules">Consultar regras</button>
+            <button class="button secondary" id="how-play"><svg aria-hidden="true"><use href="#i-listen" /></svg>Como jogar</button>
             <button class="icon-button favorite-button" id="detail-favorite" aria-label="Adicionar aos favoritos">
               <svg><use href="#i-heart" /></svg>
             </button>
@@ -644,6 +650,31 @@
         </section>
       </div>
       <footer class="management-danger"><button class="text-button danger" id="delete-game">Excluir jogo</button></footer>
+    </dialog>
+    <dialog id="lesson" aria-labelledby="lesson-title">
+      <div class="dialog-header">
+        <div>
+          <p class="eyebrow" id="lesson-kind">COMO JOGAR</p>
+          <h2 id="lesson-title"></h2>
+        </div>
+        <button class="icon-button" data-close="lesson" aria-label="Fechar explicação"><svg><use href="#i-close" /></svg></button>
+      </div>
+      <div class="dialog-body">
+        <div id="lesson-scope" hidden>
+          <span id="lesson-question">O que você quer aprender?</span>
+          <div id="lesson-expansions" role="group" aria-labelledby="lesson-question"></div>
+        </div>
+        <div id="lesson-modes" role="group" aria-label="Estilo da explicação">
+          <button data-mode="quick">Resumo rápido</button>
+          <button data-mode="full">Explicação completa</button>
+          <button data-mode="steps">Guia de mesa</button>
+        </div>
+        <p id="lesson-status" role="status"></p>
+        <button class="button secondary small" id="lesson-update" hidden>Atualizar guia com Gemini</button>
+        <div id="lesson-player" hidden></div>
+        <div id="lesson-chapters"></div>
+        <button class="button secondary small" id="lesson-manual">Abrir manual</button>
+      </div>
     </dialog>
     <dialog id="guide-dialog" class="guide-dialog" aria-labelledby="guide-title">
       <div class="dialog-header">
@@ -970,6 +1001,7 @@
           <span id="reader-subtitle">Carregando manual…</span>
         </div>
         <div class="reader-zoom">
+          <button class="icon-button" id="reader-listen" aria-label="Ouvir manual ou seleção" title="Ouvir manual ou seleção" aria-controls="reader-player" aria-expanded="false" disabled><svg><use href="#i-listen" /></svg></button>
           <button class="icon-button" id="reader-ask" aria-label="Perguntar ao Gemini sobre esta página" title="Perguntar ao Gemini sobre esta página ou seleção" hidden>✦</button>
           <button class="icon-button" id="reader-search-toggle" aria-label="Buscar no PDF" aria-expanded="false" aria-controls="reader-search"><svg><use href="#i-search" /></svg></button>
           <button class="icon-button" id="zoom-out" aria-label="Diminuir zoom">−</button>
@@ -989,6 +1021,7 @@
         <span>Manual em leitura</span>
         <select id="reader-document" aria-label="Escolher manual deste jogo"></select>
       </label>
+      <div id="reader-player" hidden></div>
       <div class="reader-stage" id="reader-stage">
         <p id="reader-status" role="status">Carregando manual…</p>
         <div id="reader-pages" class="reader-pages"></div>
@@ -1008,6 +1041,16 @@
           <svg><use href="#i-arrow" /></svg>
         </button>
       </footer>
+    </dialog>
+    <button id="update-badge" hidden aria-haspopup="dialog">Atualização disponível</button>
+    <dialog id="update-dialog" aria-labelledby="update-title">
+      <div class="eyebrow">Acervo</div>
+      <h2 id="update-title">Nova versão disponível</h2>
+      <p id="update-message" role="status"></p>
+      <div class="update-actions">
+        <button class="button secondary" data-close="update-dialog">Depois</button>
+        <button class="button primary" id="update-now">Atualizar agora</button>
+      </div>
     </dialog>
     <div class="notice" id="notice" role="status" hidden>
       <span id="notice-text"></span>

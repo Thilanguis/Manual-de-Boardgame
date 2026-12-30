@@ -54,6 +54,7 @@ try {
   await page.locator('#save-game').click();
   await page.locator('#upload-dialog').waitFor({ state: 'hidden' });
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await openGameManagement(page, 'manage-guide');
   await page.locator('#edit-guide').click();
   await page.locator('#guide-analyze').click();
@@ -95,6 +96,7 @@ try {
   await page.locator('#guide-close').click();
   await page.reload();
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await openGameManagement(page, 'manage-guide');
   await page.locator('#edit-guide').click();
   await page.locator('#guide-ocr').click();

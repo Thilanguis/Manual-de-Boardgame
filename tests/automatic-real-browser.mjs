@@ -41,6 +41,7 @@ try {
     await page.locator('#save-game').click();
     await page.locator('#upload-dialog').waitFor({ state: 'hidden' });
     await page.locator('.card-main').click();
+    await page.locator('#hero-details').click();
     const cache = () =>
       page.evaluate(
         async () =>
@@ -64,6 +65,7 @@ try {
       assert(doneBefore.length > 0 && doneBefore.length < before.pageCount);
       await page.reload();
       await page.locator('.card-main').click();
+      await page.locator('#hero-details').click();
       await openGameManagement(page, 'manage-documents-section');
       await page.locator('.document-row details > summary').click();
       await page.locator('.document-row').getByRole('button', { name: 'Retomar', exact: true }).click();
@@ -96,6 +98,7 @@ try {
     }
     await page.reload();
     await page.locator('.card-main').click();
+    await page.locator('#hero-details').click();
     await page.locator('#quick-rules').click();
     await page.locator('#guide-search').fill(item.query);
     await page.locator('.rule-result').first().waitFor();

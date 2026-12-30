@@ -2,6 +2,7 @@ import { findDocument, documentGame, primaryDocumentId, gameDocuments, documentN
 import { fileErrorMessage } from './file-errors.js';
 import { denseManual, loadPdf, loadRemotePdf, pdfLibrary } from './pdf.js';
 import { pdfSearchText, pdfSearchMatches } from './pdf-search.js';
+import { createReaderAudio } from './reader-audio.js';
 
 export function createReader({ repository, getProgress, saveProgress, onAsk, onError }) {
   const el = (id) => document.getElementById(id);
@@ -93,14 +94,18 @@ export function createReader({ repository, getProgress, saveProgress, onAsk, onE
   let pressed, lastSavedPage;
   function updateSession(session) {
     if (!session.canRead || preparation?.uid !== session.user?.uid) cancelPreparation();
-    if (!session.canRead) useSession(null);
+    if (!session.canRead) {
+      audio.close();
+      useSession(null);
+    }
     ask.hidden = !onAsk || !session.canAskRules || !session.canRead;
   }
-  function selectedPassage() {
+  const audio = createReaderAudio({ repository, context: () => ({ pdf, game, sourceGame, entries, pageNumber }), goToPage, selection: () => selectedPassage(Infinity) });
+  function selectedPassage(limit = 600) {
     const range = window.getSelection();
     const shell = range?.anchorNode?.parentElement?.closest('.reader-page-shell');
     if (!shell || !pages.contains(shell) || !shell.contains(range.focusNode)) return null;
-    const selection = range.toString().trim().slice(0, 600);
+    const selection = range.toString().trim().slice(0, limit);
     return selection ? { selection, page: Number(shell.dataset.pageNumber) } : null;
   }
   ask.onpointerdown = () => {
@@ -114,9 +119,12 @@ export function createReader({ repository, getProgress, saveProgress, onAsk, onE
     if (!pdf || !onAsk || !repository.session.canAskRules) return;
     const ref = pressed || selectedPassage() || { selection: '', page: pageNumber };
     pressed = null;
+    audio.close();
     onAsk(sourceGame, { documentId: game.documentId, sourceHash: game.manual.sha256, ...ref });
   };
   function controls() {
+    el('reader-listen').disabled = !pdf || !entries.length;
+    audio.change(pageNumber);
     ask.disabled = !pdf;
     const total = pdf?.numPages || 0;
     el('page-number').value = pageNumber;
@@ -380,6 +388,7 @@ export function createReader({ repository, getProgress, saveProgress, onAsk, onE
           entry.ready = true;
           locateCitation(entry);
           entry.page.dataset.rendered = 'true';
+          audio.highlight();
           highlight();
           positionMatch(entry);
         } catch (error) {
@@ -575,6 +584,7 @@ export function createReader({ repository, getProgress, saveProgress, onAsk, onE
     refreshVisible();
   }
   async function close({ switching = false } = {}) {
+    audio.close();
     cancelPreparation();
     remember();
     clearPreview();

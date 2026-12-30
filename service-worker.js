@@ -1,5 +1,5 @@
 // Alterar VERSION a cada publicação que modificar arquivos do aplicativo.
-const VERSION = 'acervo-v1.12.0-reader-62';
+const VERSION = 'acervo-v1.12.0-reader-73';
 const LOCAL_DEVELOPMENT = ['localhost', '127.0.0.1', '[::1]'].includes(self.location.hostname);
 const SHELL = `${VERSION}-shell`;
 const SDK = 'acervo-sdk-13.0.0';
@@ -28,6 +28,10 @@ const ESSENTIAL = [
   './js/file-errors.js',
   './js/drive-diagnostics.js',
   './js/reader.js',
+  './js/narration.js',
+  './js/lesson.js',
+  './js/lesson-model.js',
+  './js/reader-audio.js',
   './js/pdf-search.js',
   './js/pwa.js',
   './js/local-repository.js',

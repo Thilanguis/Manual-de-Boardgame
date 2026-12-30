@@ -113,6 +113,7 @@ try {
     await page.locator('#upload-dialog').waitFor({ state: 'hidden' });
     await page.reload();
     await page.locator('.card-main').click();
+    await page.locator('#hero-details').click();
     await openGameManagement(page, 'manage-information');
     assert.match(await page.locator('#game-knowledge-admin').textContent(), /Resumo corrigido por mim/);
     await page.locator('#edit-game').click();

@@ -64,6 +64,7 @@ try {
     await page.locator('#save-game').click();
     await page.locator('#upload-dialog').waitFor({ state: 'hidden' });
     await page.locator('.card-main').click();
+    await page.locator('#hero-details').click();
     await openGameManagement(page, 'manage-guide');
     await page.locator('#edit-guide').click();
     await page.locator('#guide-analyze').click();
@@ -95,6 +96,7 @@ try {
     });
     await page.reload();
     await page.locator('.card-main').click();
+    await page.locator('#hero-details').click();
     await openGameManagement(page, 'manage-guide');
     await page.locator('#edit-guide').click();
     await page.locator('.guide-editor-section').first().waitFor();
@@ -105,6 +107,7 @@ try {
     await page.waitForFunction(() => document.getElementById('guide-status').textContent.startsWith('Guia publicado'));
     await page.locator('#guide-close').click();
     await page.locator('.card-main').click();
+    await page.locator('#hero-details').click();
     await page.locator('#quick-rules').click();
     await page.locator('#guide-search').fill('sobrevivente corredor');
     await page.locator('.rule-result').first().waitFor();
@@ -117,6 +120,7 @@ try {
     await page.waitForFunction(() => document.getElementById('reader-status').hidden && document.getElementById('reader-subtitle').textContent.startsWith('Página'));
     await page.locator('#reader-close').click();
     await page.locator('.card-main').click();
+    await page.locator('#hero-details').click();
     await page.locator('#learn-game').click();
     await page.locator('.guide-section').first().waitFor();
     assert.match(await page.locator('#guide-content').innerText(), /Explicação manual em português/);

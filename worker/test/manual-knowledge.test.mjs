@@ -5,6 +5,7 @@ import { knowledgeEndpoint, synthesizePublicKnowledge, validateSynthesis, knowle
 import { packIndex } from '../../js/pdf-index.js';
 import { searchKnowledge } from '../../js/rule-relevance.js';
 import { knowledgeFixture } from '../../tests/knowledge-fixture.mjs';
+import { lessonDocuments, lessonParts, lessonChapters } from '../../js/lesson-model.js';
 
 const game = { id: 'private-game-id', title: 'Resident Evil — teste', edition: 'PT-BR', language: 'pt-BR', manual: { sha256: 'a'.repeat(64), pages: 2, name: 'Manual de regras' } };
 const text = 'Para atacar, o sobrevivente gasta uma ação e consulta os dados indicados na carta. Não há outras ações neste exemplo de teste.';
@@ -113,6 +114,95 @@ test('síntese do manual exige evidência na página correta e a busca conserva 
   assert.throws(() => validateSynthesis({ ...raw, sections: [{ ...raw.sections[0], evidenceId: 'inventada', quote: 'Uma citação também inventada' }] }, sources));
   assert.equal(results[0].text, knowledge.sections[0].text);
   assert.equal(knowledge.sections[0].quote, text);
+});
+
+test('Gemini recebe os tipos de PDF e o guia indica qual expansão ficou sem seções verificadas', async () => {
+  const { sources } = await collectManualKnowledge(game, env, { token: 'fixture-jwt' }, await fixture());
+  const base = sources[0];
+  const expansion = { ...base, id: 'manual-2', name: 'Ilha do Norte', documentId: 'extra', documentType: 'expansao' };
+  const result = await synthesizePublicKnowledge(
+    game,
+    [base, expansion],
+    { GEMINI_API_KEY: 'fixture-secret' },
+    async (url, options) => {
+      const body = JSON.parse(options.body);
+      const input = JSON.parse(body.contents[0].parts[0].text);
+      assert.deepEqual(
+        input.sources.map((s) => s.documentType),
+        ['principal', 'expansao'],
+      );
+      assert.match(body.systemInstruction.parts[0].text, /CADA expansão/);
+      const raw = {
+        language: 'pt-BR',
+        sections: [{ topic: 'acoes', title: 'Ataque', text: 'Use uma ação.', sourceId: base.id, page: 2, evidenceId: manualPassages(base.pages[1], base.id)[0].id }],
+        unconfirmed: [],
+      };
+      return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(raw) }] } }] });
+    },
+    { rulesOnly: true },
+  );
+  assert.equal(result.sections.length, 1);
+  assert.match(result.unconfirmed.join(' '), /Ilha do Norte/);
+});
+
+test('do Worker ao roteiro, base e duas expansões isolam ações na mesma página nos três modos', async () => {
+  const {
+    sources: [base],
+  } = await collectManualKnowledge(game, env, { token: 'fixture-jwt' }, await fixture());
+  const sources = ['main', 'norte', 'sul'].map((documentId, i) => ({
+    ...base,
+    id: 'manual-' + (i + 1),
+    documentId,
+    documentType: i ? 'expansao' : 'principal',
+    name: documentId,
+    sourceHash: 'abc'[i].repeat(64),
+    pages: [{ page: 1, text: 'Escolha uma carta do conjunto ' + documentId + '.' }],
+  }));
+  const target = {
+    ...game,
+    documents: Object.fromEntries(
+      sources.map((s) => [
+        s.documentId,
+        {
+          id: s.documentId,
+          name: s.name,
+          documentType: s.documentType,
+          manual: { sha256: s.sourceHash, pages: 2 },
+        },
+      ]),
+    ),
+  };
+  const knowledge = await synthesizePublicKnowledge(
+    target,
+    sources,
+    { GEMINI_API_KEY: 'fixture-secret' },
+    async (_, options) => {
+      const input = JSON.parse(JSON.parse(options.body).contents[0].parts[0].text);
+      const sections = input.sources.map((s) => ({
+        topic: 'acoes',
+        title: 'Escolher carta',
+        text: 'Pegue uma carta de ' + s.name + '.',
+        page: 1,
+        sourceId: s.id,
+        evidenceId: s.pages[0].passages[0].id,
+      }));
+      sections.push({ ...sections[1], evidenceId: sections[2].evidenceId, text: 'Citação de outra expansão.' });
+      const raw = { language: 'pt-BR', sections, unconfirmed: [] };
+      return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(raw) }] } }] });
+    },
+    { rulesOnly: true },
+  );
+  assert.equal(knowledge.sections.length, 3);
+  for (const source of sources) {
+    const parts = lessonDocuments(target, source.documentId).flatMap((doc) => lessonParts(target, doc, { knowledge }));
+    for (const mode of ['quick', 'full', 'steps']) {
+      const items = lessonChapters(parts, mode, source.documentType === 'expansao').flatMap((c) => c.items);
+      assert.deepEqual(
+        items.map((p) => [p.documentId, p.text]),
+        [[source.documentId, 'Pegue uma carta de ' + source.name + '.']],
+      );
+    }
+  }
 });
 
 test('identificadores de evidência preservam todo o texto sem cortes ou citações fabricadas', () => {

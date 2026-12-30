@@ -177,6 +177,7 @@ try {
   const fresh = await page();
   await login(fresh, 'reader@example.test');
   await fresh.locator('.card-main').click();
+  await fresh.locator('#hero-details').click();
   await fresh.locator('#quick-rules').click();
   await fresh.locator('#guide-search').fill('Navegacao');
   await fresh.locator('.rule-result').waitFor();
@@ -196,6 +197,7 @@ try {
   await fresh.context().setOffline(false);
   await fresh.locator('.card-main').waitFor();
   await fresh.locator('.card-main').click();
+  await fresh.locator('#hero-details').click();
   await fresh.locator('#read-manual').click();
   await fresh.waitForFunction(() => document.getElementById('page-total').textContent.includes('3'));
   await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'users', readerUid), { status: 'blocked', updatedAt: Timestamp.now() }));
@@ -233,6 +235,7 @@ try {
   await owner.keyboard.press('Escape');
   await owner.locator('.card-favorite').first().click();
   await owner.locator('.card-main').first().click();
+  await owner.locator('#hero-details').click();
   await owner.locator('#read-manual').click();
   await owner.waitForFunction(() => document.getElementById('page-total').textContent.includes('3'));
   await owner.locator('#page-number').fill('2');
@@ -259,6 +262,7 @@ try {
   await owner.locator('.game-card').waitFor();
   assert.equal(await owner.locator('.card-favorite').first().getAttribute('aria-pressed'), 'true');
   await owner.locator('.card-main').first().click();
+  await owner.locator('#hero-details').click();
   await owner.locator('#read-manual').click();
   await owner.waitForFunction(() => document.getElementById('page-number').value === '2' && document.getElementById('reader-status').hidden);
   await owner.locator('#reader-close').click();

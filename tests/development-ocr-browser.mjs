@@ -69,6 +69,7 @@ try {
   report.ocrPages = 2;
   report.state = index.fields.state.stringValue;
   await p.locator('.card-main').filter({ hasText: name }).click();
+  await p.locator('#hero-details').click();
   await p.locator('#quick-rules').click();
   await p.locator('#guide-search').fill('barco');
   await p.waitForFunction(() => document.querySelectorAll('.rule-result').length > 0);

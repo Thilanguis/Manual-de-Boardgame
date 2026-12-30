@@ -107,6 +107,7 @@ try {
       assert(saved.sources.duration.confirmedAt);
       await page.reload();
       await page.locator('.card-main').click();
+      await page.locator('#hero-details').click();
       await openGameManagement(page, 'manage-information');
       await page.locator('#edit-game').click();
       await page.locator('#game-next').click();
@@ -137,6 +138,7 @@ try {
         await page.locator('#upload-dialog').waitFor({ state: 'hidden' });
         await page.reload();
         await page.locator('.card-main').click();
+        await page.locator('#hero-details').click();
         await openGameManagement(page, 'manage-information');
         await page.locator('#edit-game').click();
         await page.locator('#game-next').click();

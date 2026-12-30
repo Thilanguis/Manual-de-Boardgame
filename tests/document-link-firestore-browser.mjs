@@ -69,6 +69,7 @@ try {
   await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'games', id), { sources: sourceFields, description: 'Resumo corrigido em outra sessão durante o envio.', updatedAt: Timestamp.now() }));
   await page.reload();
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await page.locator('#detail-documents .document-link-pending button').waitFor();
   await page.locator('#detail-documents .document-link-pending button').click();
   await page.waitForFunction(() => document.querySelectorAll('#detail-documents .document-reading-row').length === 4 && !document.querySelector('#detail-documents .document-link-pending'), null, { timeout: 45000 });

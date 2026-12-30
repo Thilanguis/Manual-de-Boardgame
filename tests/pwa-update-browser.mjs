@@ -19,7 +19,7 @@ const server = createServer(async (req, res) => {
     setupPwa({isBusy:()=>window.testEditing,onInstallReady:()=>{},onNotice:(message,action,label)=>{document.getElementById('notice').textContent=message;const button=document.getElementById('update');button.hidden=!action;button.textContent=label||'';button.onclick=action;}});
   </script></body></html>`;
   try {
-    const allowed = ['/', '/index.html', '/service-worker.js', '/manifest.webmanifest'];
+    const allowed = ['/', '/index.html', '/sobre.html', '/privacidade.html', '/termos.html', '/service-worker.js', '/manifest.webmanifest'];
     if (!allowed.includes(path) && !/^\/(?:js|assets|styles|vendor)\/[\w./-]+$/.test(path) && path !== '/config/app-config.js') throw new Error('Not found');
     if (path.includes('..')) throw new Error('Invalid path');
     const data =

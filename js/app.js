@@ -17,6 +17,7 @@ import { filterLibraryGames } from './library-filter-model.js';
 import { createLibraryFilters } from './library-filters.js';
 import { inspectPdf, imageToJpeg } from './pdf.js';
 import { createReader } from './reader.js';
+import { createLesson } from './lesson.js';
 import { setupPwa } from './pwa.js';
 import { createAdminPanel } from './admin-panel.js';
 import { statusLabel } from './permissions.js';
@@ -52,6 +53,7 @@ let repository,
   registrationSavingId = null,
   savedRegistration = null,
   reader,
+  lesson,
   draft = null,
   registrationOcr = null,
   manualBlob = null,
@@ -294,10 +296,7 @@ function closeDialog(id, { animateHero = false } = {}) {
 document.querySelectorAll('[data-close]').forEach((button) => (button.onclick = () => closeDialog(button.dataset.close, { animateHero: true })));
 document.querySelectorAll('dialog:not(#reader)').forEach((dialog) => {
   dialog.addEventListener('cancel', (event) => {
-    if (dialog.id === 'detail-dialog' && heroDockGameId && state.session.canRead && !heroMotion.matches) {
-      event.preventDefault();
-      void closeHeroGame();
-    }
+    if (dialog.id === 'detail-dialog') event.preventDefault();
     if (dialog.id === 'login-dialog' && !localMode && !state.session.canRead) event.preventDefault();
     if (state.busy && ['upload-dialog', 'delete-dialog'].includes(dialog.id)) {
       event.preventDefault();
@@ -501,7 +500,7 @@ async function scrollHeroJourney(top, journey) {
   });
 }
 async function visitHeroFromLibrary(game, button) {
-  if (heroJourney?.phase === 'returning') {
+  if (heroJourney?.phase === 'returning' || heroJourney?.phase === 'featured') {
     heroJourney.button.removeAttribute('aria-busy');
     heroJourney = null;
   }
@@ -538,10 +537,9 @@ async function visitHeroFromLibrary(game, button) {
       heroJourney = null;
       return;
     }
-    journey.phase = 'open';
+    journey.phase = 'featured';
+    button.removeAttribute('aria-busy');
     $('hero-cover-button').focus({ preventScroll: true });
-    await openHeroGame(latest);
-    if (!$('detail-dialog').open && heroJourney === journey && journey.phase === 'open') await restoreHeroJourney();
   } catch (error) {
     if (heroJourney === journey) heroJourney = null;
     showNotice(errorMessage(error));
@@ -552,7 +550,7 @@ async function visitHeroFromLibrary(game, button) {
 }
 async function restoreHeroJourney() {
   const journey = heroJourney;
-  if (!journey || journey.phase === 'returning') return;
+  if (journey?.phase !== 'open') return;
   if (!state.session.canRead) {
     journey.button.removeAttribute('aria-busy');
     heroJourney = null;
@@ -844,7 +842,7 @@ async function renderHero(forceCover = false) {
     image.hidden = true;
     $('hero-box').hidden = true;
     resetHeroBox();
-    for (const id of ['hero-main', 'hero-details', 'hero-cover-button']) $(id).onclick = null;
+    for (const id of ['hero-main', 'hero-lesson', 'hero-details', 'hero-cover-button']) $(id).onclick = null;
     return;
   }
   const genre = [...new Set([game.gameType, ...(game.tags || [])].filter(Boolean).map(vocabularyTerm))].slice(0, 3).join(' · ');
@@ -877,11 +875,16 @@ async function renderHero(forceCover = false) {
     span.prepend(icon('clock'));
     $('hero-meta').append(span);
   }
-  $('hero-main').onclick = () => reader.open(game);
+  $('hero-main').onclick = () => openFromHighlight(game, 'read-manual');
+  $('hero-lesson').onclick = () => openFromHighlight(game, 'how-play');
   $('hero-details').onclick = $('hero-cover-button').onclick = () => {
+    if (heroJourney?.phase === 'featured') {
+      if (heroJourney.gameId === game.id) heroJourney.phase = 'open';
+      else heroJourney = null;
+    }
     void openHeroGame(game);
   };
-  $('hero-cover-button').setAttribute('aria-label', `Conhecer ${displayTitle(game)}`);
+  $('hero-cover-button').setAttribute('aria-label', `Ver detalhes de ${displayTitle(game)}`);
   const index = games.indexOf(game);
   $('hero-counter').textContent = `${String(index + 1).padStart(2, '0')} / ${String(games.length).padStart(2, '0')}`;
   $('hero-prev').disabled = $('hero-next').disabled = games.length < 2;
@@ -964,8 +967,7 @@ function renderRecent() {
     info.append(bar);
     card.append(image, info);
     card.onclick = () => {
-      rememberGame(game);
-      return reader.open(game, {documentId: doc.id});
+      return openFromHighlight(game, 'read-manual', doc);
     };
     const remove = node('button', 'recent-remove', '×');
     remove.type = 'button';
@@ -997,6 +999,18 @@ function renderFavorite() {
   $('detail-favorite').classList.toggle('is-favorite', favorite);
   $('detail-favorite').setAttribute('aria-pressed', String(favorite));
   $('detail-favorite').setAttribute('aria-label', favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos');
+}
+async function openFromHighlight(game, action, document) {
+  if (!state.session.canRead || heroClosing || $('detail-dialog').open) return;
+  if (!(await showGame(game)) || !$('detail-dialog').open || state.selected?.id !== game.id) return;
+  if (document?.documentType === 'expansao') {
+    $('detail-document').value = document.id;
+    renderEdition(state.selected);
+  }
+  const control = $(action);
+  control.focus({ preventScroll: true });
+  if (document) return reader.open(state.selected, { documentId: document.id });
+  control.click();
 }
 async function showGame(game, { fromHero = false } = {}) {
   if (knowledgePanel?.isBusy()) {
@@ -1085,7 +1099,7 @@ function renderEdition(game) {
   $('detail-title').textContent = doc ? documentName(doc) : displayTitle(game);
   $('detail-edition').textContent = doc ? 'Expansão de ' + displayTitle(game) : game.edition ? 'Edição · ' + game.edition : '';
   $('detail-edition').hidden = !doc && !game.edition;
-  const language = $('detail-stats').querySelector('div:last-child strong');
+  const language = $('detail-stats').querySelector(':scope > div:last-child strong');
   if (language) language.textContent = manualLanguage(doc ? doc.language : game.language);
   const description = $('detail-description');
   description.classList.remove('expanded');
@@ -1143,6 +1157,11 @@ function updateManualStatus(game) {
 $('detail-favorite').onclick = () => toggleFavorite(state.selected.id);
 $('read-manual').onclick = () => reader.open(state.selected, { documentId: $('detail-document').value || undefined });
 $('quick-rules').onclick = () => guidePanel.open(state.selected, $('detail-document').value);
+$('how-play').onclick = () => {
+  clearTimeout(manualTimer);
+  reader.cancelPreparation();
+  lesson.open(state.selected, $('detail-document').value);
+};
 function formatBytes(size = 0) {
   return size >= 1024 * 1024 ? `${(size / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(size / 1024)} KB`;
 }
@@ -1867,6 +1886,7 @@ $('game-form').onsubmit = async (event) => {
     void preparationQueue.update([...state.games.filter((game) => game.id !== savedGame.id), savedGame], { knowledgeReady: prepared?.knowledgeReady ? [savedGame] : [], newManuals: hasNewManuals && !prepared?.knowledgeReady ? [savedGame] : [] });
     state.busy = false;
     closeDialog('upload-dialog');
+    if ($('detail-dialog').open && state.selected?.id === savedGame.id) await showGame(savedGame);
     const documentCount = gameDocuments(savedGame).length;
     showNotice(result.warning || repository.fileWarning || `Jogo salvo com ${documentCount} ${documentCount === 1 ? 'PDF' : 'PDFs'}.`);
     if (repository.mode === 'local') navigator.storage?.persist?.().catch(() => {});
@@ -1889,7 +1909,6 @@ $('game-form').onsubmit = async (event) => {
 $('edit-game').onclick = () => {
   if ($('game-management-dialog').open) $('game-management-dialog').close();
   const game = state.selected;
-  closeDialog('detail-dialog');
   resetDraft();
   draft = structuredClone(game);
   draftCoverBlob = null;
@@ -2033,8 +2052,24 @@ $('switch-mode').onclick = () => {
   else url.searchParams.set('local', '1');
   location.href = url.href;
 };
+function showUpdate(message, apply) {
+  const badge = $('update-badge');
+  const button = $('update-now');
+  const first = badge.hidden;
+  badge.hidden = false;
+  badge.onclick = () => showDialog('update-dialog');
+  $('update-message').textContent = message;
+  button.disabled = false;
+  button.onclick = () => {
+    button.disabled = true;
+    $('update-message').textContent = 'Atualizando o Acervo…';
+    apply();
+  };
+  if (first && !document.hidden && !document.querySelector('dialog[open]')) badge.click();
+}
 const install = setupPwa({
   onNotice: showNotice,
+  onUpdate: showUpdate,
   isBusy: () => state.busy || state.importing || !!draft || accountPanel.isBusy() || adminPanel?.isBusy() || guidePanel?.isBusy() || knowledgePanel?.isBusy(),
   onInstallReady: (ready) => $('install-button').classList.toggle('ready', ready),
 });
@@ -2059,6 +2094,7 @@ window.addEventListener('online', () => {
 });
 function updateSession(session) {
   const previous = state.session;
+  if (!session.canRead || previous.user?.uid !== session.user?.uid || (previous.canReadAll && !session.canReadAll)) lesson?.close();
   if (!session.canRead || previous.user?.uid !== session.user?.uid) libraryFilters.reset();
   const resolving = session.resolving === true;
   $('session-loading').hidden = !resolving;
@@ -2158,6 +2194,8 @@ function updateSession(session) {
   renderHero();
 }
 window.addEventListener('pagehide', () => {
+  lesson?.close();
+  if (localMode && !$('reader').hidden) void reader?.close();
   if (localMode) return;
   document.body.classList.remove('access-approved');
   preparationQueue?.destroy();
@@ -2196,6 +2234,13 @@ async function start() {
         showNotice(fileErrorMessage(error));
       },
     });
+    lesson = createLesson(repository, reader, (game, id) => {
+      if (!$('detail-dialog').open || state.selected?.id !== game.id) return;
+      const picker = $('detail-document');
+      if (picker.value === id || !Array.from(picker.options).some(option => option.value === id)) return;
+      picker.value = id;
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+    });
     preparationQueue = createPreparationQueue(repository, {
       scope: APP_CONFIG.firebase?.projectId || 'local',
       onChange: (jobs) => {
@@ -2206,6 +2251,7 @@ async function start() {
           .join('|');
         if (signature !== preparationSignature) {
           preparationSignature = signature;
+          lesson?.refresh();
           void guidePanel?.refreshIndexes();
           void knowledgePanel?.refresh();
           void informationFlow?.prepared();
@@ -2245,6 +2291,7 @@ async function start() {
       (games, metadata = {}) => {
         state.games = games;
         reader?.revokeMissing(games);
+        lesson?.reconcile(games);
         guidePanel?.reconcile(games);
         void preparationQueue
           .update(

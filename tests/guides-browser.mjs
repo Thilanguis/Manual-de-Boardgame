@@ -60,6 +60,7 @@ try {
   await page.locator('#save-game').click();
   await page.waitForFunction(() => !document.getElementById('upload-dialog').open && document.querySelectorAll('.game-card').length === 1);
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await openGameManagement(page, 'manage-guide');
   await page.locator('#edit-guide').click();
   await page.getByRole('button', { name: 'Nova seção', exact: true }).waitFor();
@@ -99,6 +100,7 @@ try {
   await page.waitForFunction(() => document.getElementById('guide-status').textContent.startsWith('Guia publicado'));
   await page.locator('#guide-close').click();
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await page.locator('#learn-game').click();
   await page.locator('.guide-section').first().waitFor();
   assert.equal(await page.locator('.guide-section strong').first().textContent(), 'Explicação revisada');
@@ -106,6 +108,7 @@ try {
   assert.equal(await page.evaluate(() => window.__pwned), undefined);
   await page.locator('#guide-close').click();
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await page.locator('#quick-rules').click();
   await page.locator('#guide-search').fill('inventario especial');
   await page.locator('.rule-result').first().waitFor();
@@ -113,6 +116,7 @@ try {
   await page.waitForFunction(() => document.getElementById('reader-subtitle').textContent.startsWith('Página 20') && document.getElementById('reader-status').hidden);
   await page.locator('#reader-close').click();
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await openGameManagement(page, 'manage-guide');
   await page.locator('#edit-guide').click();
   await page.locator('.guide-editor-section').first().locator('[name=text]').fill('Alteração privada ainda não publicada.');
@@ -120,6 +124,7 @@ try {
   await page.waitForFunction(() => document.getElementById('guide-status').textContent.startsWith('Rascunho salvo'));
   await page.locator('#guide-close').click();
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await page.locator('#learn-game').click();
   await page.locator('.guide-section').first().waitFor();
   assert.ok((await page.locator('#guide-content').textContent()).includes('Explicação revisada'));
@@ -134,6 +139,7 @@ try {
   }
   await page.locator('#guide-close').click();
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await openGameManagement(page, 'manage-information');
   await page.locator('#edit-game').click();
   const replacement = await PDFDocument.create();
@@ -146,6 +152,7 @@ try {
   await page.locator('#save-game').click();
   await page.waitForFunction(() => !document.getElementById('upload-dialog').open);
   await page.locator('.card-main').click();
+  await page.locator('#hero-details').click();
   await page.locator('#learn-game').click();
   await page.locator('.guide-section').first().waitFor();
   assert.equal(await page.locator('#guide-stale').isVisible(), true);
